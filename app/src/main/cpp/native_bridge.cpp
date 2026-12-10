@@ -1,31 +1,39 @@
 
-#include <jni.h>
-#include <string>
-#include <exception>
+package org.starforge.android
 
-namespace starforge {
+/**
+ * JNI interface for STARFORGE native processing core.
+ *
+ * This interface prepares communication between
+ * Kotlin and the native C++ engine.
+ */
+object NativeBridge {
 
-constexpr int NATIVE_API_VERSION = 1;
+    init {
+        System.loadLibrary("starforge_native")
+    }
 
-const char* engineStatus() noexcept {
-    return "STARFORGE native core loaded. "
-           "JNI interface ready. "
-           "DSS processing engine integration pending.";
-}
+    /**
+     * Returns native engine status.
+     */
+    external fun engineStatus(): String
 
-} // namespace starforge
+    /**
+     * Returns native API version from C++.
+     */
+    external fun nativeApiVersion(): Int
 
-extern "C"
-JNIEXPORT jstring JNICALL
-Java_org_starforge_android_NativeBridge_engineStatus(
-        JNIEnv* env,
-        jobject /* thiz */) {
-
-    try {
-        return env->NewStringUTF(starforge::engineStatus());
-    } catch (...) {
-        return env->NewStringUTF(
-            "STARFORGE native core error."
-        );
+    /**
+     * Checks native API compatibility.
+     */
+    fun isCompatible(): Boolean {
+        return try {
+            nativeApiVersion() == 1 &&
+                engineStatus().isNotBlank()
+        } catch (error: Exception) {
+            false
+        } catch (error: UnsatisfiedLinkError) {
+            false
+        }
     }
 }
