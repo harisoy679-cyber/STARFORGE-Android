@@ -16,6 +16,7 @@ set_target_properties(libraw PROPERTIES
 add_library(starforge_native SHARED
     native_bridge.cpp
     stacking_engine.cpp
+    stacking_jni.cpp
 )
 
 target_compile_features(starforge_native PRIVATE cxx_std_23)
