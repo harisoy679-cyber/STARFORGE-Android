@@ -22,7 +22,7 @@ jobs:
     runs-on: ubuntu-latest
     env:
       ANDROID_HOME: /usr/local/lib/android/sdk
-      LIBRAW_RUN_ID: "48643512013"
+      LIBRAW_RUN_ID: "48646006160"
 
     steps:
       - name: Checkout repository
@@ -33,7 +33,7 @@ jobs:
         with:
           name: LibRaw-arm64-v8a
           path: /tmp/libraw-arm64
-          run-id: 48643512013
+          run-id: 48646006160
           github-token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Download LibRaw armv7
@@ -41,7 +41,7 @@ jobs:
         with:
           name: LibRaw-armeabi-v7a
           path: /tmp/libraw-armv7
-          run-id: 48643512013
+          run-id: 48646006160
           github-token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Install LibRaw into native project
