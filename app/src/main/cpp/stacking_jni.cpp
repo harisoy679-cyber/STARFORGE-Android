@@ -4,15 +4,16 @@
 #include "stacking_engine.h"
 
 #include <cstdint>
+#include <cstdio>
 #include <fstream>
+#include <limits>
 #include <string>
 #include <vector>
-#include <limits>
 
-struct PpmImage {
+struct PpmStream {
+    std::ifstream file;
     unsigned int width = 0;
     unsigned int height = 0;
-    std::vector<std::uint8_t> pixels;
 };
 
 static bool readPpmToken(
@@ -20,7 +21,6 @@ static bool readPpmToken(
     std::string& token
 ) {
     token.clear();
-
     char ch;
 
     while (stream.get(ch)) {
@@ -64,32 +64,32 @@ static bool readPpmToken(
     return !token.empty();
 }
 
-static bool loadPpm(
+static bool openPpm(
     const std::string& path,
-    PpmImage& image
+    PpmStream& image
 ) {
-    std::ifstream file(path, std::ios::binary);
+    image.file.open(path, std::ios::binary);
 
-    if (!file.is_open()) {
+    if (!image.file.is_open()) {
         return false;
     }
 
     std::string token;
 
-    if (!readPpmToken(file, token) || token != "P6") {
-        return false;
-    }
-
-    if (!readPpmToken(file, token)) {
+    if (!readPpmToken(image.file, token) || token != "P6") {
         return false;
     }
 
     try {
+        if (!readPpmToken(image.file, token)) {
+            return false;
+        }
+
         image.width = static_cast<unsigned int>(
             std::stoul(token)
         );
 
-        if (!readPpmToken(file, token)) {
+        if (!readPpmToken(image.file, token)) {
             return false;
         }
 
@@ -97,37 +97,17 @@ static bool loadPpm(
             std::stoul(token)
         );
 
-        if (!readPpmToken(file, token) || token != "255") {
+        if (!readPpmToken(image.file, token) || token != "255") {
             return false;
         }
     } catch (...) {
         return false;
     }
 
-    if (image.width == 0 || image.height == 0) {
-        return false;
-    }
-
-    const std::uint64_t byteCount =
-        static_cast<std::uint64_t>(image.width) *
-        image.height * 3;
-
-    if (byteCount > std::numeric_limits<std::size_t>::max()) {
-        return false;
-    }
-
-    image.pixels.resize(static_cast<std::size_t>(byteCount));
-
-    file.read(
-        reinterpret_cast<char*>(image.pixels.data()),
-        static_cast<std::streamsize>(byteCount)
-    );
-
-    return file.good() ||
-           file.gcount() == static_cast<std::streamsize>(byteCount);
+    return image.width > 0 && image.height > 0;
 }
 
-static jstring makeStackResult(
+static jstring makeResult(
     JNIEnv* env,
     const std::string& message
 ) {
@@ -144,36 +124,33 @@ Java_org_starforge_android_NativeBridge_stackRgbPpmFiles(
     jint method
 ) {
     if (inputPaths == nullptr || outputPath == nullptr) {
-        return makeStackResult(env, "ERROR|Invalid input");
+        return makeResult(env, "ERROR|Invalid input");
     }
 
     const jsize frameCount = env->GetArrayLength(inputPaths);
 
     if (frameCount < 2) {
-        return makeStackResult(
-            env,
-            "ERROR|At least two RGB frames are required"
-        );
+        return makeResult(env, "ERROR|At least two frames required");
     }
 
     if (method < 0 || method > 2) {
-        return makeStackResult(env, "ERROR|Invalid stacking method");
+        return makeResult(env, "ERROR|Invalid stacking method");
     }
 
     const char* outputChars =
         env->GetStringUTFChars(outputPath, nullptr);
 
     if (outputChars == nullptr) {
-        return makeStackResult(env, "ERROR|Cannot read output path");
+        return makeResult(env, "ERROR|Cannot read output path");
     }
 
     const std::string outputFile(outputChars);
-
     env->ReleaseStringUTFChars(outputPath, outputChars);
 
     try {
-        std::vector<PpmImage> images;
-        images.reserve(static_cast<std::size_t>(frameCount));
+        std::vector<PpmStream> images(
+            static_cast<std::size_t>(frameCount)
+        );
 
         for (jsize i = 0; i < frameCount; ++i) {
             auto pathObject = static_cast<jstring>(
@@ -181,7 +158,7 @@ Java_org_starforge_android_NativeBridge_stackRgbPpmFiles(
             );
 
             if (pathObject == nullptr) {
-                return makeStackResult(env, "ERROR|Empty input path");
+                return makeResult(env, "ERROR|Empty input path");
             }
 
             const char* pathChars =
@@ -189,7 +166,7 @@ Java_org_starforge_android_NativeBridge_stackRgbPpmFiles(
 
             if (pathChars == nullptr) {
                 env->DeleteLocalRef(pathObject);
-                return makeStackResult(env, "ERROR|Cannot read input path");
+                return makeResult(env, "ERROR|Cannot read input path");
             }
 
             const std::string path(pathChars);
@@ -197,92 +174,146 @@ Java_org_starforge_android_NativeBridge_stackRgbPpmFiles(
             env->ReleaseStringUTFChars(pathObject, pathChars);
             env->DeleteLocalRef(pathObject);
 
-            PpmImage image;
-
-            if (!loadPpm(path, image)) {
-                return makeStackResult(
+            if (!openPpm(path, images[static_cast<std::size_t>(i)])) {
+                return makeResult(
                     env,
-                    "ERROR|Cannot read RGB PPM frame " +
+                    "ERROR|Cannot open RGB frame " +
                     std::to_string(i + 1)
                 );
             }
 
-            if (!images.empty() &&
-                (image.width != images[0].width ||
-                 image.height != images[0].height)) {
-                return makeStackResult(
+            if (i > 0 &&
+                (images[i].width != images[0].width ||
+                 images[i].height != images[0].height)) {
+                return makeResult(
                     env,
                     "ERROR|RGB frame dimensions do not match"
                 );
             }
-
-            images.push_back(std::move(image));
         }
 
-        std::vector<const std::uint8_t*> framePointers;
-        framePointers.reserve(images.size());
+        const std::size_t width = images[0].width;
+        const std::size_t height = images[0].height;
 
-        for (const auto& image : images) {
-            framePointers.push_back(image.pixels.data());
+        if (width > std::numeric_limits<std::size_t>::max() / 3) {
+            return makeResult(env, "ERROR|Image width too large");
         }
 
-        const std::size_t pixelCount =
-            static_cast<std::size_t>(images[0].width) *
-            images[0].height;
+        const std::size_t rowBytes = width * 3;
 
-        std::vector<std::uint8_t> output(
-            pixelCount * 3
+        if (rowBytes >
+            static_cast<std::size_t>(
+                std::numeric_limits<std::streamsize>::max()
+            )) {
+            return makeResult(env, "ERROR|Image row too large");
+        }
+
+        // Allocate only one RGB row per frame.
+        std::vector<std::vector<std::uint8_t>> rowBuffers(
+            static_cast<std::size_t>(frameCount),
+            std::vector<std::uint8_t>(rowBytes)
         );
 
-        starforge::StackMethod stackMethod =
-            static_cast<starforge::StackMethod>(method);
-
-        const bool success = starforge::stackRgbFrames(
-            framePointers,
-            pixelCount,
-            stackMethod,
-            output.data()
+        std::vector<const std::uint8_t*> rowPointers(
+            static_cast<std::size_t>(frameCount)
         );
 
-        if (!success) {
-            return makeStackResult(env, "ERROR|Stacking engine failed");
-        }
+        std::vector<std::uint8_t> outputRow(rowBytes);
 
-        std::ofstream file(
+        std::ofstream output(
             outputFile,
             std::ios::binary | std::ios::trunc
         );
 
-        if (!file.is_open()) {
-            return makeStackResult(env, "ERROR|Cannot create output PPM");
+        if (!output.is_open()) {
+            return makeResult(env, "ERROR|Cannot create output file");
         }
 
-        file << "P6\n"
-             << images[0].width << " "
-             << images[0].height << "\n255\n";
+        output << "P6\n"
+               << width << " "
+               << height << "\n255\n";
 
-        file.write(
-            reinterpret_cast<const char*>(output.data()),
-            static_cast<std::streamsize>(output.size())
-        );
-
-        file.close();
-
-        if (!file) {
-            return makeStackResult(env, "ERROR|Failed writing stacked image");
+        if (!output) {
+            output.close();
+            std::remove(outputFile.c_str());
+            return makeResult(env, "ERROR|Cannot write output header");
         }
 
-        return makeStackResult(
+        const auto stackMethod =
+            static_cast<starforge::StackMethod>(method);
+
+        // Process one row at a time.
+        for (std::size_t y = 0; y < height; ++y) {
+
+            for (jsize i = 0; i < frameCount; ++i) {
+                auto& buffer = rowBuffers[
+                    static_cast<std::size_t>(i)
+                ];
+
+                images[static_cast<std::size_t>(i)].file.read(
+                    reinterpret_cast<char*>(buffer.data()),
+                    static_cast<std::streamsize>(rowBytes)
+                );
+
+                if (images[static_cast<std::size_t>(i)].file.gcount()
+                    != static_cast<std::streamsize>(rowBytes)) {
+                    output.close();
+                    std::remove(outputFile.c_str());
+
+                    return makeResult(
+                        env,
+                        "ERROR|Incomplete RGB data in frame " +
+                        std::to_string(i + 1)
+                    );
+                }
+
+                rowPointers[static_cast<std::size_t>(i)] =
+                    buffer.data();
+            }
+
+            const bool success = starforge::stackRgbFrames(
+                rowPointers,
+                width,
+                stackMethod,
+                outputRow.data()
+            );
+
+            if (!success) {
+                output.close();
+                std::remove(outputFile.c_str());
+
+                return makeResult(env, "ERROR|Stacking row failed");
+            }
+
+            output.write(
+                reinterpret_cast<const char*>(outputRow.data()),
+                static_cast<std::streamsize>(rowBytes)
+            );
+
+            if (!output) {
+                output.close();
+                std::remove(outputFile.c_str());
+
+                return makeResult(env, "ERROR|Failed writing output row");
+            }
+        }
+
+        output.close();
+
+        if (!output) {
+            std::remove(outputFile.c_str());
+            return makeResult(env, "ERROR|Failed closing output file");
+        }
+
+        return makeResult(
             env,
-            "OK|" + std::to_string(images[0].width) +
-            "|" + std::to_string(images[0].height) +
+            "OK|" + std::to_string(width) +
+            "|" + std::to_string(height) +
             "|" + outputFile
         );
 
     } catch (...) {
-        return makeStackResult(
-            env,
-            "ERROR|Unexpected stacking failure"
-        );
+        std::remove(outputFile.c_str());
+        return makeResult(env, "ERROR|Unexpected streaming stacking failure");
     }
 }
