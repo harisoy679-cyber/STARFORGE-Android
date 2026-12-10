@@ -13,15 +13,56 @@ on:
       - ".github/workflows/unpack-starter.yml"
   workflow_dispatch:
 
+permissions:
+  contents: read
+  actions: read
+
 jobs:
   build:
     runs-on: ubuntu-latest
     env:
       ANDROID_HOME: /usr/local/lib/android/sdk
+      LIBRAW_RUN_ID: "48643512013"
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+
+      - name: Download LibRaw arm64
+        uses: actions/download-artifact@v4
+        with:
+          name: LibRaw-arm64-v8a
+          path: /tmp/libraw-arm64
+          run-id: 48643512013
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Download LibRaw armv7
+        uses: actions/download-artifact@v4
+        with:
+          name: LibRaw-armeabi-v7a
+          path: /tmp/libraw-armv7
+          run-id: 48643512013
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Install LibRaw into native project
+        run: |
+          BASE="app/src/main/cpp/third_party/libraw"
+
+          mkdir -p "$BASE/include/libraw"
+          mkdir -p "$BASE/lib/arm64-v8a"
+          mkdir -p "$BASE/lib/armeabi-v7a"
+
+          cp /tmp/libraw-arm64/libraw/* "$BASE/include/libraw/"
+          cp /tmp/libraw-arm64/lib/.libs/libraw.a \
+            "$BASE/lib/arm64-v8a/libraw.a"
+
+          cp /tmp/libraw-armv7/libraw/* "$BASE/include/libraw/"
+          cp /tmp/libraw-armv7/lib/.libs/libraw.a \
+            "$BASE/lib/armeabi-v7a/libraw.a"
+
+          test -f "$BASE/include/libraw/libraw.h"
+          test -f "$BASE/lib/arm64-v8a/libraw.a"
+          test -f "$BASE/lib/armeabi-v7a/libraw.a"
 
       - name: Set up Java 17
         uses: actions/setup-java@v4
@@ -40,7 +81,8 @@ jobs:
           echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
           echo "$ANDROID_HOME/build-tools/35.0.0" >> "$GITHUB_PATH"
 
-          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$ANDROID_HOME" --licenses || true
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" \
+            --sdk_root="$ANDROID_HOME" --licenses || true
 
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" \
             --sdk_root="$ANDROID_HOME" \
