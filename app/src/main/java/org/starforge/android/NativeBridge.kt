@@ -10,23 +10,28 @@ object NativeBridge {
         System.loadLibrary("starforge_native")
     }
 
-    // Check native engine status
+    // Native engine status
     external fun engineStatus(): String
 
-    // Decode RAW DNG into a 16-bit grayscale PGM mosaic
+    // Decode RAW DNG into 16-bit grayscale PGM mosaic
     external fun decodeRawMosaic(
         inputPath: String,
         outputPath: String
     ): String
 
-    // Convert RAW DNG into an 8-bit RGB PPM image
+    // Existing 8-bit RGB conversion
     external fun demosaicRawToPpm(
         inputPath: String,
         outputPath: String
     ): String
 
-    // Stack multiple RGB PPM images
-    // method: 0 = Average, 1 = Median, 2 = Sigma Clipping
+    // New 16-bit RGB conversion
+    external fun demosaicRawToPpm16(
+        inputPath: String,
+        outputPath: String
+    ): String
+
+    // Existing 8-bit RGB stacking
     external fun stackRgbPpmFiles(
         inputPaths: Array<String>,
         outputPath: String,
