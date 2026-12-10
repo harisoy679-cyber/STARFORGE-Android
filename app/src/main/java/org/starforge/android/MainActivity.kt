@@ -3,6 +3,7 @@ package org.starforge.android
 
 import android.app.Activity
 import android.os.Bundle
+import android.content.Context
 import android.content.Intent
 import android.graphics.Color
 import android.graphics.Typeface
@@ -15,6 +16,7 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
+import org.json.JSONArray
 
 class MainActivity : Activity() {
 
@@ -34,6 +36,10 @@ class MainActivity : Activity() {
     private lateinit var totalCount: TextView
     private lateinit var engineStatus: TextView
 
+    private val preferences by lazy {
+        getSharedPreferences("starforge_frames", Context.MODE_PRIVATE)
+    }
+
     private val bg = Color.rgb(10, 14, 25)
     private val panel = Color.rgb(22, 29, 45)
     private val accent = Color.rgb(104, 155, 255)
@@ -42,6 +48,8 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+
+        loadFrames()
 
         val scroll = ScrollView(this).apply {
             setBackgroundColor(bg)
@@ -56,42 +64,30 @@ class MainActivity : Activity() {
         scroll.addView(root)
 
         root.addView(label("STARFORGE", 29f, white, true))
-        root.addView(label(
-            "DEEP SKY IMAGE PROCESSING",
-            11f,
-            accent,
-            true
-        ), margin(0, 4, 0, 24))
+        root.addView(
+            label("DEEP SKY IMAGE PROCESSING", 11f, accent, true),
+            margin(0, 4, 0, 24)
+        )
 
         val project = card()
-        project.addView(label(
-            "ASTROPHOTOGRAPHY PROJECT",
-            11f,
-            muted,
-            true
-        ))
-        project.addView(label(
-            "New stacking session",
-            21f,
-            white,
-            true
-        ), margin(0, 10, 0, 5))
-        project.addView(label(
-            "Organize your astronomical frames before processing.",
-            13f,
-            muted,
-            false
-        ))
+        project.addView(
+            label("ASTROPHOTOGRAPHY PROJECT", 11f, muted, true)
+        )
+        project.addView(
+            label("New stacking session", 21f, white, true),
+            margin(0, 10, 0, 5)
+        )
+        project.addView(
+            label(
+                "Organize your astronomical frames before processing.",
+                13f, muted, false
+            )
+        )
         root.addView(project, margin(0, 0, 0, 20))
 
         root.addView(sectionTitle("FRAME MANAGEMENT"))
 
-        totalCount = label(
-            "Total: 0 images",
-            13f,
-            muted,
-            true
-        )
+        totalCount = label("Total: 0 images", 13f, muted, true)
         root.addView(totalCount, margin(0, 0, 0, 12))
 
         FrameType.values().forEach { type ->
@@ -101,50 +97,30 @@ class MainActivity : Activity() {
         root.addView(sectionTitle("STACKING SETTINGS"))
 
         val settings = card()
-        settings.addView(label(
-            "Stacking method",
-            13f,
-            muted,
-            true
-        ))
-        settings.addView(label(
-            "Average",
-            17f,
-            white,
-            true
-        ), margin(0, 7, 0, 14))
-        settings.addView(label(
-            "Calibration",
-            13f,
-            muted,
-            true
-        ))
-        settings.addView(label(
-            "Dark • Flat • Bias",
-            15f,
-            white,
-            false
-        ), margin(0, 7, 0, 0))
-
+        settings.addView(label("Stacking method", 13f, muted, true))
+        settings.addView(
+            label("Average", 17f, white, true),
+            margin(0, 7, 0, 14)
+        )
+        settings.addView(label("Calibration", 13f, muted, true))
+        settings.addView(
+            label("Dark • Flat • Bias", 15f, white, false),
+            margin(0, 7, 0, 0)
+        )
         root.addView(settings, margin(0, 0, 0, 20))
 
         root.addView(sectionTitle("NATIVE ENGINE"))
 
         val engine = card()
-        engineStatus = label(
-            "Checking native core...",
-            13f,
-            muted,
-            false
-        )
+        engineStatus = label("Checking native core...", 13f, muted, false)
         engine.addView(engineStatus)
-        engine.addView(label(
-            "DSS processing engine integration is still under development.",
-            12f,
-            muted,
-            false
-        ), margin(0, 9, 0, 0))
-
+        engine.addView(
+            label(
+                "DSS processing engine integration is still under development.",
+                12f, muted, false
+            ),
+            margin(0, 9, 0, 0)
+        )
         root.addView(engine, margin(0, 0, 0, 20))
 
         val processButton = actionButton(
@@ -166,17 +142,21 @@ class MainActivity : Activity() {
 
         root.addView(processButton)
 
-        root.addView(label(
-            "STARFORGE • ANDROID",
-            11f,
-            muted,
-            false
-        ).apply {
-            gravity = Gravity.CENTER
-        }, margin(0, 24, 0, 0))
+        root.addView(
+            label("STARFORGE • ANDROID", 11f, muted, false).apply {
+                gravity = Gravity.CENTER
+            },
+            margin(0, 24, 0, 0)
+        )
 
         setContentView(scroll)
+
         updateEngineStatus()
+
+        FrameType.values().forEach {
+            updateFrameList(it)
+        }
+
         updateTotalCount()
     }
 
@@ -197,7 +177,6 @@ class MainActivity : Activity() {
         val count = label("0 files", 12f, accent, true)
         header.addView(count)
         frameCounts[type] = count
-
         box.addView(header)
 
         val list = LinearLayout(this).apply {
@@ -207,17 +186,12 @@ class MainActivity : Activity() {
         frameLists[type] = list
         box.addView(list, margin(0, 8, 0, 8))
 
-        val button = actionButton(
-            "+ Add ${type.title} frames",
-            accent
-        )
-
+        val button = actionButton("+ Add ${type.title} frames", accent)
         button.setOnClickListener {
             openPicker(type)
         }
 
         box.addView(button)
-
         return box
     }
 
@@ -243,6 +217,8 @@ class MainActivity : Activity() {
                     "application/octet-stream"
                 )
             )
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            addFlags(Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
         }
 
         startActivityForResult(intent, requestCode)
@@ -278,29 +254,81 @@ class MainActivity : Activity() {
             }
         }
 
+        saveFrames()
         updateFrameList(type)
         updateTotalCount()
     }
 
-    private fun addFrame(
-        type: FrameType,
-        uri: Uri,
-        flags: Int
-    ) {
+    private fun addFrame(type: FrameType, uri: Uri, flags: Int) {
         val list = frames[type] ?: return
 
-        if (!list.contains(uri)) {
-            list.add(uri)
+        if (list.contains(uri)) return
+
+        val permissionFlags =
+            flags and Intent.FLAG_GRANT_READ_URI_PERMISSION
+
+        try {
+            contentResolver.takePersistableUriPermission(
+                uri,
+                permissionFlags
+            )
+        } catch (_: Exception) {
+            // Keep URI; access may still be available.
+        }
+
+        list.add(uri)
+    }
+
+    private fun removeFrame(type: FrameType, uri: Uri) {
+        frames[type]?.remove(uri)
+        saveFrames()
+        updateFrameList(type)
+        updateTotalCount()
+    }
+
+    private fun saveFrames() {
+        val editor = preferences.edit()
+
+        FrameType.values().forEach { type ->
+            val array = JSONArray()
+
+            frames[type]?.forEach { uri ->
+                array.put(uri.toString())
+            }
+
+            editor.putString(type.name, array.toString())
+        }
+
+        editor.apply()
+    }
+
+    private fun loadFrames() {
+        FrameType.values().forEach { type ->
+            val stored = preferences.getString(type.name, null)
+                ?: return@forEach
 
             try {
-                contentResolver.takePersistableUriPermission(
-                    uri,
-                    flags and Intent.FLAG_GRANT_READ_URI_PERMISSION
-                )
+                val array = JSONArray(stored)
+                val list = frames[type] ?: return@forEach
+
+                for (i in 0 until array.length()) {
+                    val uri = Uri.parse(array.getString(i))
+
+                    val hasPermission =
+                        contentResolver.persistedUriPermissions.any {
+                            it.uri == uri && it.isReadPermission
+                        }
+
+                    if (hasPermission) {
+                        list.add(uri)
+                    }
+                }
             } catch (_: Exception) {
-                // Permission may already be available.
+                // Ignore invalid saved entries.
             }
         }
+
+        saveFrames()
     }
 
     private fun updateFrameList(type: FrameType) {
@@ -308,7 +336,6 @@ class MainActivity : Activity() {
         val container = frameLists[type] ?: return
 
         container.removeAllViews()
-
         frameCounts[type]?.text = "${list.size} files"
 
         list.forEachIndexed { index, uri ->
@@ -319,9 +346,7 @@ class MainActivity : Activity() {
 
             val name = label(
                 "${index + 1}. ${displayName(uri)}",
-                12f,
-                white,
-                false
+                12f, white, false
             )
 
             row.addView(
@@ -337,9 +362,7 @@ class MainActivity : Activity() {
                 setPadding(dp(8), dp(8), dp(8), dp(8))
 
                 setOnClickListener {
-                    list.remove(uri)
-                    updateFrameList(type)
-                    updateTotalCount()
+                    removeFrame(type, uri)
                 }
             }
 
@@ -353,9 +376,7 @@ class MainActivity : Activity() {
             contentResolver.query(
                 uri,
                 arrayOf(OpenableColumns.DISPLAY_NAME),
-                null,
-                null,
-                null
+                null, null, null
             )?.use { cursor ->
                 if (cursor.moveToFirst()) {
                     cursor.getString(0) ?: "Image file"
@@ -411,10 +432,7 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun actionButton(
-        value: String,
-        color: Int
-    ): Button {
+    private fun actionButton(value: String, color: Int): Button {
         return Button(this).apply {
             text = value
             textSize = 13f
@@ -424,10 +442,7 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun rounded(
-        color: Int,
-        radius: Int
-    ): GradientDrawable {
+    private fun rounded(color: Int, radius: Int): GradientDrawable {
         return GradientDrawable().apply {
             setColor(color)
             cornerRadius = dp(radius).toFloat()
