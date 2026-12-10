@@ -38,6 +38,7 @@ class MainActivity : Activity() {
     private lateinit var engineStatus: TextView
     private lateinit var inspectionStatus: TextView
     private lateinit var inspectionResults: LinearLayout
+    private lateinit var processButton: Button
 
     private val inspectionExecutor = Executors.newSingleThreadExecutor()
 
@@ -88,7 +89,7 @@ class MainActivity : Activity() {
 
         project.addView(
             label(
-                "Organize your astronomical frames before processing.",
+                "Organize and process your astronomical frames.",
                 13f, muted, false
             )
         )
@@ -101,7 +102,10 @@ class MainActivity : Activity() {
         root.addView(totalCount, margin(0, 0, 0, 12))
 
         FrameType.values().forEach { type ->
-            root.addView(createFrameCard(type), margin(0, 0, 0, 12))
+            root.addView(
+                createFrameCard(type),
+                margin(0, 0, 0, 12)
+            )
         }
 
         root.addView(sectionTitle("RAW FILE INSPECTOR"))
@@ -110,7 +114,7 @@ class MainActivity : Activity() {
 
         inspector.addView(
             label(
-                "Check imported image files and convert RAW Bayer data.",
+                "Inspect imported files and convert RAW Bayer data.",
                 13f, muted, false
             )
         )
@@ -183,7 +187,7 @@ class MainActivity : Activity() {
         )
 
         settings.addView(
-            label("Calibration", 13f, muted, true)
+            label("Calibration frames", 13f, muted, true)
         )
 
         settings.addView(
@@ -206,7 +210,7 @@ class MainActivity : Activity() {
 
         engine.addView(
             label(
-                "DSS processing engine integration is still under development.",
+                "STARFORGE native RGB stacking engine.",
                 12f, muted, false
             ),
             margin(0, 9, 0, 0)
@@ -214,21 +218,13 @@ class MainActivity : Activity() {
 
         root.addView(engine, margin(0, 0, 0, 20))
 
-        val processButton = actionButton(
+        processButton = actionButton(
             "STACK IMAGES",
-            Color.rgb(49, 67, 96)
+            Color.rgb(49, 110, 170)
         )
 
         processButton.setOnClickListener {
-            val lightCount = frames[FrameType.LIGHT]?.size ?: 0
-
-            val message = if (lightCount == 0) {
-                "Import at least one LIGHT frame first."
-            } else {
-                "Frames organized. DSS engine is not integrated yet."
-            }
-
-            Toast.makeText(this, message, Toast.LENGTH_LONG).show()
+            startStacking()
         }
 
         root.addView(processButton)
@@ -249,6 +245,62 @@ class MainActivity : Activity() {
         }
 
         updateTotalCount()
+    }
+
+    private fun startStacking() {
+        val lightFrames = frames[FrameType.LIGHT].orEmpty().toList()
+
+        if (lightFrames.size < 2) {
+            Toast.makeText(
+                this,
+                "Import at least two LIGHT frames.",
+                Toast.LENGTH_LONG
+            ).show()
+            return
+        }
+
+        if (lightFrames.any {
+            !displayName(it).endsWith(".dng", ignoreCase = true)
+        }) {
+            Toast.makeText(
+                this,
+                "Pengujian awal hanya mendukung frame DNG.",
+                Toast.LENGTH_LONG
+            ).show()
+            return
+        }
+
+        processButton.isEnabled = false
+        processButton.text = "PROCESSING..."
+
+        inspectionStatus.text = "STARFORGE stacking started..."
+
+        inspectionExecutor.execute {
+            val result = StarforgeStackingWorkflow.process(
+                this@MainActivity,
+                lightFrames,
+                RgbStackingManager.METHOD_AVERAGE
+            )
+
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+
+                processButton.isEnabled = true
+                processButton.text = "STACK IMAGES"
+
+                inspectionStatus.text = "Stacking result: $result"
+
+                Toast.makeText(
+                    this,
+                    if (result.startsWith("OK|")) {
+                        "STARFORGE stacking successful!"
+                    } else {
+                        result
+                    },
+                    Toast.LENGTH_LONG
+                ).show()
+            }
+        }
     }
 
     private fun findFirstDng(): Uri? {
@@ -343,10 +395,8 @@ class MainActivity : Activity() {
             gravity = Gravity.CENTER_VERTICAL
         }
 
-        val title = label(type.title, 16f, white, true)
-
         header.addView(
-            title,
+            label(type.title, 16f, white, true),
             LinearLayout.LayoutParams(0, dp(36), 1f)
         )
 
@@ -456,7 +506,7 @@ class MainActivity : Activity() {
                 permissionFlags
             )
         } catch (_: Exception) {
-            // Keep URI; access may still be available.
+            // Keep URI if access remains available.
         }
 
         list.add(uri)
@@ -527,13 +577,11 @@ class MainActivity : Activity() {
                 gravity = Gravity.CENTER_VERTICAL
             }
 
-            val name = label(
-                "${index + 1}. ${displayName(uri)}",
-                12f, white, false
-            )
-
             row.addView(
-                name,
+                label(
+                    "${index + 1}. ${displayName(uri)}",
+                    12f, white, false
+                ),
                 LinearLayout.LayoutParams(0, dp(40), 1f)
             )
 
@@ -594,18 +642,12 @@ class MainActivity : Activity() {
                     )
 
                     reportCard.addView(
-                        label(
-                            result.fileName,
-                            14f, white, true
-                        ),
+                        label(result.fileName, 14f, white, true),
                         margin(0, 6, 0, 6)
                     )
 
                     reportCard.addView(
-                        label(
-                            "Format: ${result.format}",
-                            12f, white, false
-                        )
+                        label("Format: ${result.format}", 12f, white, false)
                     )
 
                     reportCard.addView(
@@ -636,10 +678,7 @@ class MainActivity : Activity() {
                     )
 
                     reportCard.addView(
-                        label(
-                            result.message,
-                            12f, muted, false
-                        ),
+                        label(result.message, 12f, muted, false),
                         margin(0, 5, 0, 0)
                     )
 
