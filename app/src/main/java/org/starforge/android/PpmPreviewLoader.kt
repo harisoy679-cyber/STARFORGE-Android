@@ -1,0 +1,162 @@
+
+package org.starforge.android
+
+import android.graphics.Bitmap
+import java.io.BufferedInputStream
+import java.io.File
+import java.io.FileInputStream
+import kotlin.math.ceil
+import kotlin.math.max
+
+object PpmPreviewLoader {
+
+    fun load(
+        file: File,
+        maxDimension: Int = 1600
+    ): Bitmap? {
+
+        if (!file.exists() || !file.isFile) {
+            return null
+        }
+
+        return try {
+            BufferedInputStream(
+                FileInputStream(file)
+            ).use { input ->
+
+                fun readToken(): String? {
+                    val token = StringBuilder()
+                    var value: Int
+
+                    while (true) {
+                        value = input.read()
+
+                        if (value == -1) return null
+
+                        if (value == '#'.code) {
+                            while (input.read() != -1 &&
+                                input.available() >= 0) {
+                                // Skip comment.
+                                break
+                            }
+
+                            while (true) {
+                                val c = input.read()
+                                if (c == -1 || c == '\n'.code) break
+                            }
+
+                            continue
+                        }
+
+                        if (value.toChar().isWhitespace()) {
+                            continue
+                        }
+
+                        break
+                    }
+
+                    while (value != -1 &&
+                        !value.toChar().isWhitespace()) {
+                        token.append(value.toChar())
+                        value = input.read()
+                    }
+
+                    return token.toString()
+                }
+
+                if (readToken() != "P6") return null
+
+                val width = readToken()?.toIntOrNull() ?: return null
+                val height = readToken()?.toIntOrNull() ?: return null
+                val maxValue = readToken()?.toIntOrNull() ?: return null
+
+                if (width <= 0 || height <= 0 || maxValue != 255) {
+                    return null
+                }
+
+                val sample = max(
+                    1,
+                    ceil(
+                        max(
+                            width.toDouble(),
+                            height.toDouble()
+                        ) / maxDimension
+                    ).toInt()
+                )
+
+                val previewWidth = (width + sample - 1) / sample
+                val previewHeight = (height + sample - 1) / sample
+
+                val bitmap = Bitmap.createBitmap(
+                    previewWidth,
+                    previewHeight,
+                    Bitmap.Config.ARGB_8888
+                )
+
+                val sourceRow = ByteArray(width * 3)
+                val outputRow = IntArray(previewWidth)
+
+                var outputY = 0
+
+                for (y in 0 until height) {
+
+                    var offset = 0
+
+                    while (offset < sourceRow.size) {
+                        val count = input.read(
+                            sourceRow,
+                            offset,
+                            sourceRow.size - offset
+                        )
+
+                        if (count <= 0) {
+                            bitmap.recycle()
+                            return null
+                        }
+
+                        offset += count
+                    }
+
+                    if (y % sample != 0) continue
+
+                    var outputX = 0
+                    var x = 0
+
+                    while (x < width && outputX < previewWidth) {
+                        val pixelOffset = x * 3
+
+                        val red = sourceRow[pixelOffset].toInt() and 0xFF
+                        val green = sourceRow[pixelOffset + 1].toInt() and 0xFF
+                        val blue = sourceRow[pixelOffset + 2].toInt() and 0xFF
+
+                        outputRow[outputX] =
+                            (0xFF shl 24) or
+                            (red shl 16) or
+                            (green shl 8) or
+                            blue
+
+                        outputX++
+                        x += sample
+                    }
+
+                    bitmap.setPixels(
+                        outputRow,
+                        0,
+                        previewWidth,
+                        0,
+                        outputY,
+                        previewWidth,
+                        1
+                    )
+
+                    outputY++
+                }
+
+                bitmap
+            }
+
+        } catch (_: Exception) {
+            null
+        }
+    }
+}
