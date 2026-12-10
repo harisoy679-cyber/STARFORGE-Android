@@ -19,13 +19,13 @@ object NativeBridge {
         outputPath: String
     ): String
 
-    // Existing 8-bit RGB conversion
+    // Convert RAW DNG to 8-bit RGB PPM
     external fun demosaicRawToPpm(
         inputPath: String,
         outputPath: String
     ): String
 
-    // New 16-bit RGB conversion
+    // Convert RAW DNG to 16-bit RGB PPM
     external fun demosaicRawToPpm16(
         inputPath: String,
         outputPath: String
@@ -33,6 +33,13 @@ object NativeBridge {
 
     // Existing 8-bit RGB stacking
     external fun stackRgbPpmFiles(
+        inputPaths: Array<String>,
+        outputPath: String,
+        method: Int
+    ): String
+
+    // New 16-bit RGB stacking
+    external fun stackRgbPpm16Files(
         inputPaths: Array<String>,
         outputPath: String,
         method: Int
