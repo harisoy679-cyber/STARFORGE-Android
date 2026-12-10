@@ -37,15 +37,37 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y \
-            autoconf automake libtool pkg-config
+            autoconf \
+            automake \
+            libtool \
+            pkg-config \
+            make
 
       - name: Install Android NDK
         run: |
+          SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+
+          yes | "$SDKMANAGER" \
+            --sdk_root="$ANDROID_HOME" \
+            --licenses || true
+
+          "$SDKMANAGER" \
+            --sdk_root="$ANDROID_HOME" \
+            "ndk;27.2.12479018"
+
           echo "$ANDROID_HOME/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/bin" >> "$GITHUB_PATH"
+
+      - name: Verify Android compiler
+        env:
+          COMPILER: ${{ matrix.compiler }}
+        run: |
+          "$ANDROID_HOME/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/bin/$COMPILER-clang" --version
+          "$ANDROID_HOME/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/bin/$COMPILER-clang++" --version
 
       - name: Generate configure script
         working-directory: LibRaw
-        run: autoreconf --install
+        run: |
+          autoreconf --install
 
       - name: Configure LibRaw
         working-directory: LibRaw
@@ -64,7 +86,8 @@ jobs:
 
       - name: Compile LibRaw
         working-directory: LibRaw
-        run: make -j2
+        run: |
+          make -j2
 
       - name: Verify static libraries
         working-directory: LibRaw
