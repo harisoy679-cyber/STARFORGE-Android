@@ -21,6 +21,7 @@ add_library(starforge_native SHARED
     stacking_jni.cpp
     raw16_demosaic.cpp
     stacking_engine16.cpp
+    stacking_jni16.cpp
 )
 
 target_compile_features(starforge_native PRIVATE
