@@ -133,6 +133,17 @@ class MainActivity : Activity() {
 
         inspector.addView(inspectButton)
 
+        val decodeButton = actionButton("DECODE FIRST DNG", accent)
+
+        decodeButton.setOnClickListener {
+            decodeFirstDng()
+        }
+
+        inspector.addView(
+            decodeButton,
+            margin(0, 8, 0, 0)
+        )
+
         inspectionResults = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
         }
@@ -224,6 +235,48 @@ class MainActivity : Activity() {
         }
 
         updateTotalCount()
+    }
+
+    private fun decodeFirstDng() {
+        val target = frames.values
+            .flatten()
+            .firstOrNull {
+                displayName(it).endsWith(".dng", ignoreCase = true)
+            }
+
+        if (target == null) {
+            Toast.makeText(
+                this,
+                "Import a DNG file first.",
+                Toast.LENGTH_LONG
+            ).show()
+            return
+        }
+
+        inspectionStatus.text = "Decoding RAW pixels..."
+
+        inspectionExecutor.execute {
+            val result = RawMosaicDecoder.decode(
+                this@MainActivity,
+                target
+            )
+
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+
+                inspectionStatus.text = "RAW decoder: $result"
+
+                Toast.makeText(
+                    this,
+                    if (result.startsWith("OK|")) {
+                        "RAW decoding successful"
+                    } else {
+                        result
+                    },
+                    Toast.LENGTH_LONG
+                ).show()
+            }
+        }
     }
 
     private fun createFrameCard(type: FrameType): LinearLayout {
