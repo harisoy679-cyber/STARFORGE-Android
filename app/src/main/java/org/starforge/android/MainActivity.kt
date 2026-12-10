@@ -17,6 +17,7 @@ import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import org.json.JSONArray
+import java.util.concurrent.Executors
 
 class MainActivity : Activity() {
 
@@ -35,6 +36,10 @@ class MainActivity : Activity() {
 
     private lateinit var totalCount: TextView
     private lateinit var engineStatus: TextView
+    private lateinit var inspectionStatus: TextView
+    private lateinit var inspectionResults: LinearLayout
+
+    private val inspectionExecutor = Executors.newSingleThreadExecutor()
 
     private val preferences by lazy {
         getSharedPreferences("starforge_frames", Context.MODE_PRIVATE)
@@ -64,25 +69,30 @@ class MainActivity : Activity() {
         scroll.addView(root)
 
         root.addView(label("STARFORGE", 29f, white, true))
+
         root.addView(
             label("DEEP SKY IMAGE PROCESSING", 11f, accent, true),
             margin(0, 4, 0, 24)
         )
 
         val project = card()
+
         project.addView(
             label("ASTROPHOTOGRAPHY PROJECT", 11f, muted, true)
         )
+
         project.addView(
             label("New stacking session", 21f, white, true),
             margin(0, 10, 0, 5)
         )
+
         project.addView(
             label(
                 "Organize your astronomical frames before processing.",
                 13f, muted, false
             )
         )
+
         root.addView(project, margin(0, 0, 0, 20))
 
         root.addView(sectionTitle("FRAME MANAGEMENT"))
@@ -94,26 +104,81 @@ class MainActivity : Activity() {
             root.addView(createFrameCard(type), margin(0, 0, 0, 12))
         }
 
+        root.addView(sectionTitle("RAW FILE INSPECTOR"))
+
+        val inspector = card()
+
+        inspector.addView(
+            label(
+                "Check imported image files and their basic file signatures.",
+                13f, muted, false
+            )
+        )
+
+        inspectionStatus = label(
+            "Ready to inspect files.",
+            12f, muted, false
+        )
+
+        inspector.addView(
+            inspectionStatus,
+            margin(0, 12, 0, 10)
+        )
+
+        val inspectButton = actionButton("INSPECT ALL FRAMES", accent)
+
+        inspectButton.setOnClickListener {
+            inspectAllFrames()
+        }
+
+        inspector.addView(inspectButton)
+
+        inspectionResults = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+        }
+
+        inspector.addView(
+            inspectionResults,
+            margin(0, 10, 0, 0)
+        )
+
+        root.addView(inspector, margin(0, 0, 0, 20))
+
         root.addView(sectionTitle("STACKING SETTINGS"))
 
         val settings = card()
-        settings.addView(label("Stacking method", 13f, muted, true))
+
+        settings.addView(
+            label("Stacking method", 13f, muted, true)
+        )
+
         settings.addView(
             label("Average", 17f, white, true),
             margin(0, 7, 0, 14)
         )
-        settings.addView(label("Calibration", 13f, muted, true))
+
+        settings.addView(
+            label("Calibration", 13f, muted, true)
+        )
+
         settings.addView(
             label("Dark • Flat • Bias", 15f, white, false),
             margin(0, 7, 0, 0)
         )
+
         root.addView(settings, margin(0, 0, 0, 20))
 
         root.addView(sectionTitle("NATIVE ENGINE"))
 
         val engine = card()
-        engineStatus = label("Checking native core...", 13f, muted, false)
+
+        engineStatus = label(
+            "Checking native core...",
+            13f, muted, false
+        )
+
         engine.addView(engineStatus)
+
         engine.addView(
             label(
                 "DSS processing engine integration is still under development.",
@@ -121,6 +186,7 @@ class MainActivity : Activity() {
             ),
             margin(0, 9, 0, 0)
         )
+
         root.addView(engine, margin(0, 0, 0, 20))
 
         val processButton = actionButton(
@@ -169,12 +235,14 @@ class MainActivity : Activity() {
         }
 
         val title = label(type.title, 16f, white, true)
+
         header.addView(
             title,
             LinearLayout.LayoutParams(0, dp(36), 1f)
         )
 
         val count = label("0 files", 12f, accent, true)
+
         header.addView(count)
         frameCounts[type] = count
         box.addView(header)
@@ -184,14 +252,17 @@ class MainActivity : Activity() {
         }
 
         frameLists[type] = list
+
         box.addView(list, margin(0, 8, 0, 8))
 
         val button = actionButton("+ Add ${type.title} frames", accent)
+
         button.setOnClickListener {
             openPicker(type)
         }
 
         box.addView(button)
+
         return box
     }
 
@@ -206,7 +277,9 @@ class MainActivity : Activity() {
         val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
             addCategory(Intent.CATEGORY_OPENABLE)
             this.type = "*/*"
+
             putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
+
             putExtra(
                 Intent.EXTRA_MIME_TYPES,
                 arrayOf(
@@ -217,6 +290,7 @@ class MainActivity : Activity() {
                     "application/octet-stream"
                 )
             )
+
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             addFlags(Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
         }
@@ -371,6 +445,117 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun inspectAllFrames() {
+        val targets = FrameType.values().flatMap { type ->
+            frames[type].orEmpty().map { uri ->
+                type to uri
+            }
+        }
+
+        if (targets.isEmpty()) {
+            inspectionStatus.text = "No files to inspect."
+            inspectionResults.removeAllViews()
+            return
+        }
+
+        inspectionStatus.text =
+            "Inspecting ${targets.size} files..."
+
+        inspectionResults.removeAllViews()
+
+        inspectionExecutor.execute {
+            val reports = targets.map { (type, uri) ->
+                val result = RawFileInspector.inspect(
+                    contentResolver,
+                    uri
+                )
+                type to result
+            }
+
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+
+                inspectionResults.removeAllViews()
+
+                reports.forEach { (type, result) ->
+                    val reportCard = card()
+
+                    reportCard.addView(
+                        label(type.title, 11f, accent, true)
+                    )
+
+                    reportCard.addView(
+                        label(
+                            result.fileName,
+                            14f, white, true
+                        ),
+                        margin(0, 6, 0, 6)
+                    )
+
+                    reportCard.addView(
+                        label(
+                            "Format: ${result.format}",
+                            12f, white, false
+                        )
+                    )
+
+                    reportCard.addView(
+                        label(
+                            "Size: ${formatFileSize(result.fileSize)}",
+                            12f, muted, false
+                        )
+                    )
+
+                    reportCard.addView(
+                        label(
+                            "Readable: ${if (result.readable) "YES" else "NO"}",
+                            12f, muted, false
+                        )
+                    )
+
+                    reportCard.addView(
+                        label(
+                            "Signature: ${
+                                if (result.signatureValid) {
+                                    "RECOGNIZED"
+                                } else {
+                                    "NOT RECOGNIZED"
+                                }
+                            }",
+                            12f, muted, false
+                        )
+                    )
+
+                    reportCard.addView(
+                        label(
+                            result.message,
+                            12f, muted, false
+                        ),
+                        margin(0, 5, 0, 0)
+                    )
+
+                    inspectionResults.addView(
+                        reportCard,
+                        margin(0, 0, 0, 8)
+                    )
+                }
+
+                inspectionStatus.text =
+                    "Inspection complete: ${reports.size} files."
+            }
+        }
+    }
+
+    private fun formatFileSize(size: Long): String {
+        if (size < 0) return "Unknown"
+
+        return when {
+            size < 1024 -> "$size B"
+            size < 1024 * 1024 -> "${size / 1024} KB"
+            else -> "${size / (1024 * 1024)} MB"
+        }
+    }
+
     private fun displayName(uri: Uri): String {
         return try {
             contentResolver.query(
@@ -397,11 +582,16 @@ class MainActivity : Activity() {
     private fun updateEngineStatus() {
         engineStatus.text = try {
             NativeBridge.engineStatus()
-        } catch (_: Exception) {
-            "Native core unavailable"
         } catch (_: UnsatisfiedLinkError) {
             "Native library unavailable"
+        } catch (_: Exception) {
+            "Native core unavailable"
         }
+    }
+
+    override fun onDestroy() {
+        inspectionExecutor.shutdownNow()
+        super.onDestroy()
     }
 
     private fun sectionTitle(value: String): TextView {
@@ -428,11 +618,17 @@ class MainActivity : Activity() {
             text = value
             textSize = size
             setTextColor(color)
-            if (bold) setTypeface(null, Typeface.BOLD)
+
+            if (bold) {
+                setTypeface(null, Typeface.BOLD)
+            }
         }
     }
 
-    private fun actionButton(value: String, color: Int): Button {
+    private fun actionButton(
+        value: String,
+        color: Int
+    ): Button {
         return Button(this).apply {
             text = value
             textSize = 13f
@@ -442,7 +638,10 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun rounded(color: Int, radius: Int): GradientDrawable {
+    private fun rounded(
+        color: Int,
+        radius: Int
+    ): GradientDrawable {
         return GradientDrawable().apply {
             setColor(color)
             cornerRadius = dp(radius).toFloat()
@@ -459,11 +658,18 @@ class MainActivity : Activity() {
             LinearLayout.LayoutParams.MATCH_PARENT,
             LinearLayout.LayoutParams.WRAP_CONTENT
         ).apply {
-            setMargins(dp(left), dp(top), dp(right), dp(bottom))
+            setMargins(
+                dp(left),
+                dp(top),
+                dp(right),
+                dp(bottom)
+            )
         }
     }
 
     private fun dp(value: Int): Int {
-        return (value * resources.displayMetrics.density).toInt()
+        return (
+            value * resources.displayMetrics.density
+        ).toInt()
     }
 }
