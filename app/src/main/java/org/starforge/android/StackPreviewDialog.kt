@@ -3,14 +3,17 @@ package org.starforge.android
 
 import android.app.Activity
 import android.app.AlertDialog
+import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
 import android.view.Gravity
+import android.view.View
 import android.view.ViewGroup
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.TextView
+import android.widget.Toast
 import java.io.File
 import java.util.concurrent.Executors
 
@@ -18,10 +21,7 @@ object StackPreviewDialog {
 
     private val executor = Executors.newSingleThreadExecutor()
 
-    fun show(
-        activity: Activity,
-        imageFile: File
-    ) {
+    fun show(activity: Activity, imageFile: File) {
         if (!imageFile.exists()) return
 
         val container = LinearLayout(activity).apply {
@@ -85,10 +85,94 @@ object StackPreviewDialog {
 
         val dialog = AlertDialog.Builder(activity)
             .setView(container)
+            .setNegativeButton("SAVE JPEG", null)
+            .setNeutralButton("SAVE PNG", null)
             .setPositiveButton("CLOSE", null)
             .create()
 
         dialog.show()
+
+        fun exportImage(format: ImageExportManager.Format) {
+            status.text = "Preparing full-resolution image..."
+            progress.visibility = View.VISIBLE
+
+            executor.execute {
+                var fullBitmap: Bitmap? = null
+
+                try {
+                    fullBitmap = PpmPreviewLoader.load(
+                        imageFile,
+                        Int.MAX_VALUE
+                    )
+
+                    if (fullBitmap == null) {
+                        activity.runOnUiThread {
+                            if (dialog.isShowing) {
+                                progress.visibility = View.GONE
+                                status.text = "Unable to read original image"
+                            }
+                        }
+                        return@execute
+                    }
+
+                    val result = ImageExportManager.saveToGallery(
+                        activity,
+                        fullBitmap,
+                        format
+                    )
+
+                    activity.runOnUiThread {
+                        if (activity.isFinishing ||
+                            activity.isDestroyed ||
+                            !dialog.isShowing) {
+                            return@runOnUiThread
+                        }
+
+                        progress.visibility = View.GONE
+
+                        result.onSuccess { fileName ->
+                            status.text = "Saved: $fileName"
+
+                            Toast.makeText(
+                                activity,
+                                "Image saved to Pictures/STARFORGE",
+                                Toast.LENGTH_LONG
+                            ).show()
+                        }.onFailure { error ->
+                            status.text =
+                                "Export failed: ${error.message}"
+                        }
+                    }
+
+                } catch (error: OutOfMemoryError) {
+                    activity.runOnUiThread {
+                        if (dialog.isShowing) {
+                            progress.visibility = View.GONE
+                            status.text =
+                                "Not enough memory to export full resolution"
+                        }
+                    }
+                } catch (error: Exception) {
+                    activity.runOnUiThread {
+                        if (dialog.isShowing) {
+                            progress.visibility = View.GONE
+                            status.text =
+                                "Export failed: ${error.message}"
+                        }
+                    }
+                } finally {
+                    fullBitmap?.recycle()
+                }
+            }
+        }
+
+        dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener {
+            exportImage(ImageExportManager.Format.PNG)
+        }
+
+        dialog.getButton(AlertDialog.BUTTON_NEGATIVE).setOnClickListener {
+            exportImage(ImageExportManager.Format.JPEG)
+        }
 
         executor.execute {
             val bitmap = PpmPreviewLoader.load(imageFile)
@@ -101,7 +185,7 @@ object StackPreviewDialog {
                     return@runOnUiThread
                 }
 
-                progress.visibility = android.view.View.GONE
+                progress.visibility = View.GONE
 
                 if (bitmap != null) {
                     imageView.setImageBitmap(bitmap)
