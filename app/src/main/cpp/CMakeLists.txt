@@ -1,47 +1,18 @@
+cmake_minimum_required(VERSION 3.22.1)
+project(starforge_native LANGUAGES CXX)
 
-#include <jni.h>
-#include <exception>
+add_library(starforge_native SHARED
+    native_bridge.cpp
+)
 
-namespace starforge {
+target_compile_features(starforge_native PRIVATE cxx_std_23)
 
-constexpr jint NATIVE_API_VERSION = 1;
+target_compile_options(starforge_native PRIVATE
+    -Wall
+    -Wextra
+    -Wpedantic
+)
 
-// Status native core STARFORGE.
-const char* engineStatus() noexcept {
-    return "STARFORGE native core loaded. "
-           "JNI interface ready. "
-           "DSS processing engine integration pending.";
-}
-
-// Versi API native.
-jint apiVersion() noexcept {
-    return NATIVE_API_VERSION;
-}
-
-} // namespace starforge
-
-// JNI: mengambil status native core.
-extern "C"
-JNIEXPORT jstring JNICALL
-Java_org_starforge_android_NativeBridge_engineStatus(
-        JNIEnv* env,
-        jobject /* thiz */) {
-
-    try {
-        return env->NewStringUTF(starforge::engineStatus());
-    } catch (...) {
-        return env->NewStringUTF(
-            "STARFORGE native core error."
-        );
-    }
-}
-
-// JNI: mengambil versi API native.
-extern "C"
-JNIEXPORT jint JNICALL
-Java_org_starforge_android_NativeBridge_nativeApiVersion(
-        JNIEnv* /* env */,
-        jobject /* thiz */) {
-
-    return starforge::apiVersion();
-}
+# DSS kernel sources and their dependencies are intentionally not linked yet.
+# Add them only after the Android compatibility/dependency audit is complete.
+target_link_libraries(starforge_native PRIVATE android log)
