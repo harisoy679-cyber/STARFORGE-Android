@@ -1,13 +1,19 @@
+
 package org.starforge.android
 
 /**
- * JNI boundary for the future adapted DSS processing engine.
- * This bootstrap implementation only reports its development status.
+ * JNI interface for the STARFORGE native engine.
  */
 object NativeBridge {
+
     init {
         System.loadLibrary("starforge_native")
     }
 
     external fun engineStatus(): String
+
+    external fun decodeRawMosaic(
+        inputPath: String,
+        outputPath: String
+    ): String
 }
