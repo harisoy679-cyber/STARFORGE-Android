@@ -1,0 +1,86 @@
+
+name: Test LibRaw Android Build
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+    paths:
+      - ".github/workflows/libraw-android.yml"
+
+jobs:
+  build-libraw:
+    name: Build LibRaw (${{ matrix.abi }})
+    runs-on: ubuntu-latest
+
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - abi: arm64-v8a
+            host: aarch64-linux-android
+            compiler: aarch64-linux-android26
+          - abi: armeabi-v7a
+            host: arm-linux-androideabi
+            compiler: armv7a-linux-androideabi26
+
+    steps:
+      - name: Checkout LibRaw
+        uses: actions/checkout@v4
+        with:
+          repository: LibRaw/LibRaw
+          ref: 0.21.4
+          path: LibRaw
+
+      - name: Install build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            autoconf automake libtool pkg-config
+
+      - name: Install Android NDK
+        run: |
+          echo "$ANDROID_HOME/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/bin" >> "$GITHUB_PATH"
+
+      - name: Generate configure script
+        working-directory: LibRaw
+        run: autoreconf --install
+
+      - name: Configure LibRaw
+        working-directory: LibRaw
+        env:
+          CC: ${{ matrix.compiler }}-clang
+          CXX: ${{ matrix.compiler }}-clang++
+          AR: llvm-ar
+          RANLIB: llvm-ranlib
+        run: |
+          ./configure \
+            --host=${{ matrix.host }} \
+            --prefix="$GITHUB_WORKSPACE/install/${{ matrix.abi }}" \
+            --disable-openmp \
+            --disable-lcms \
+            --disable-examples
+
+      - name: Compile LibRaw
+        working-directory: LibRaw
+        run: make -j2
+
+      - name: Verify static libraries
+        working-directory: LibRaw
+        run: |
+          test -f lib/.libs/libraw.a
+          test -f lib/.libs/libraw_r.a
+          file lib/.libs/libraw.a
+          file lib/.libs/libraw_r.a
+
+      - name: Upload LibRaw build
+        uses: actions/upload-artifact@v4
+        with:
+          name: LibRaw-${{ matrix.abi }}
+          path: |
+            LibRaw/lib/.libs/libraw.a
+            LibRaw/lib/.libs/libraw_r.a
+            LibRaw/libraw/
+            LibRaw/LICENSE.LGPL
+            LibRaw/LICENSE.CDDL
