@@ -290,6 +290,17 @@ class MainActivity : Activity() {
 
                 inspectionStatus.text = "Stacking result: $result"
 
+                if (result.startsWith("OK|")) {
+                    val outputPath = result.split("|").getOrNull(3)
+
+                    if (!outputPath.isNullOrBlank()) {
+                        StackPreviewDialog.show(
+                            this@MainActivity,
+                            java.io.File(outputPath)
+                        )
+                    }
+                }
+
                 Toast.makeText(
                     this,
                     if (result.startsWith("OK|")) {
