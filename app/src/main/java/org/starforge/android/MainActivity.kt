@@ -8,8 +8,8 @@ import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
+import android.provider.OpenableColumns
 import android.view.Gravity
-import android.view.View
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.ScrollView
@@ -18,11 +18,21 @@ import android.widget.Toast
 
 class MainActivity : Activity() {
 
-    private lateinit var frameList: LinearLayout
-    private lateinit var frameCount: TextView
-    private lateinit var engineStatus: TextView
+    private enum class FrameType(val title: String) {
+        LIGHT("LIGHT"),
+        DARK("DARK"),
+        FLAT("FLAT"),
+        BIAS("BIAS")
+    }
 
-    private val selectedFrames = mutableListOf<Uri>()
+    private val frames =
+        FrameType.values().associateWith { mutableListOf<Uri>() }
+
+    private val frameLists = mutableMapOf<FrameType, LinearLayout>()
+    private val frameCounts = mutableMapOf<FrameType, TextView>()
+
+    private lateinit var totalCount: TextView
+    private lateinit var engineStatus: TextView
 
     private val bg = Color.rgb(10, 14, 25)
     private val panel = Color.rgb(22, 29, 45)
@@ -45,14 +55,7 @@ class MainActivity : Activity() {
 
         scroll.addView(root)
 
-        // HEADER
-        root.addView(label(
-            "STARFORGE",
-            29f,
-            white,
-            true
-        ))
-
+        root.addView(label("STARFORGE", 29f, white, true))
         root.addView(label(
             "DEEP SKY IMAGE PROCESSING",
             11f,
@@ -60,93 +63,64 @@ class MainActivity : Activity() {
             true
         ), margin(0, 4, 0, 24))
 
-        // PROJECT CARD
         val project = card()
-
         project.addView(label(
             "ASTROPHOTOGRAPHY PROJECT",
             11f,
             muted,
             true
         ))
-
         project.addView(label(
             "New stacking session",
             21f,
             white,
             true
         ), margin(0, 10, 0, 5))
-
         project.addView(label(
-            "Import your astronomical images and prepare them for stacking.",
+            "Organize your astronomical frames before processing.",
             13f,
             muted,
             false
         ))
+        root.addView(project, margin(0, 0, 0, 20))
 
-        root.addView(project, margin(0, 0, 0, 18))
+        root.addView(sectionTitle("FRAME MANAGEMENT"))
 
-        // FRAME SECTION
-        root.addView(sectionTitle("IMAGE FRAMES"))
-
-        val frames = card()
-
-        frameCount = label(
-            "0 images selected",
+        totalCount = label(
+            "Total: 0 images",
             13f,
             muted,
-            false
+            true
         )
+        root.addView(totalCount, margin(0, 0, 0, 12))
 
-        frames.addView(frameCount)
-
-        frameList = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
+        FrameType.values().forEach { type ->
+            root.addView(createFrameCard(type), margin(0, 0, 0, 12))
         }
 
-        frames.addView(frameList, margin(0, 12, 0, 12))
-
-        val importButton = actionButton(
-            "+  Import images",
-            accent
-        )
-
-        importButton.setOnClickListener {
-            openImagePicker()
-        }
-
-        frames.addView(importButton)
-
-        root.addView(frames, margin(0, 0, 0, 20))
-
-        // STACKING SETTINGS
         root.addView(sectionTitle("STACKING SETTINGS"))
 
         val settings = card()
-
         settings.addView(label(
             "Stacking method",
             13f,
             muted,
             true
         ))
-
         settings.addView(label(
             "Average",
             17f,
             white,
             true
-        ), margin(0, 7, 0, 15))
-
+        ), margin(0, 7, 0, 14))
         settings.addView(label(
-            "Calibration frames",
+            "Calibration",
             13f,
             muted,
             true
         ))
-
         settings.addView(label(
-            "Dark  •  Flat  •  Bias",
+            "Dark • Flat • Bias",
             15f,
             white,
             false
@@ -154,22 +128,18 @@ class MainActivity : Activity() {
 
         root.addView(settings, margin(0, 0, 0, 20))
 
-        // ENGINE STATUS
         root.addView(sectionTitle("NATIVE ENGINE"))
 
         val engine = card()
-
         engineStatus = label(
             "Checking native core...",
             13f,
             muted,
             false
         )
-
         engine.addView(engineStatus)
-
         engine.addView(label(
-            "DSS processing integration is still under development.",
+            "DSS processing engine integration is still under development.",
             12f,
             muted,
             false
@@ -177,24 +147,27 @@ class MainActivity : Activity() {
 
         root.addView(engine, margin(0, 0, 0, 20))
 
-        // PROCESS BUTTON
         val processButton = actionButton(
             "STACK IMAGES",
             Color.rgb(49, 67, 96)
         )
 
         processButton.setOnClickListener {
-            Toast.makeText(
-                this,
-                "DSS processing engine is not integrated yet.",
-                Toast.LENGTH_LONG
-            ).show()
+            val lightCount = frames[FrameType.LIGHT]?.size ?: 0
+
+            val message = if (lightCount == 0) {
+                "Import at least one LIGHT frame first."
+            } else {
+                "Frames organized. DSS engine is not integrated yet."
+            }
+
+            Toast.makeText(this, message, Toast.LENGTH_LONG).show()
         }
 
         root.addView(processButton)
 
         root.addView(label(
-            "STARFORGE  •  ANDROID",
+            "STARFORGE • ANDROID",
             11f,
             muted,
             false
@@ -203,14 +176,62 @@ class MainActivity : Activity() {
         }, margin(0, 24, 0, 0))
 
         setContentView(scroll)
-
         updateEngineStatus()
+        updateTotalCount()
     }
 
-    private fun openImagePicker() {
+    private fun createFrameCard(type: FrameType): LinearLayout {
+        val box = card()
+
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+
+        val title = label(type.title, 16f, white, true)
+        header.addView(
+            title,
+            LinearLayout.LayoutParams(0, dp(36), 1f)
+        )
+
+        val count = label("0 files", 12f, accent, true)
+        header.addView(count)
+        frameCounts[type] = count
+
+        box.addView(header)
+
+        val list = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+        }
+
+        frameLists[type] = list
+        box.addView(list, margin(0, 8, 0, 8))
+
+        val button = actionButton(
+            "+ Add ${type.title} frames",
+            accent
+        )
+
+        button.setOnClickListener {
+            openPicker(type)
+        }
+
+        box.addView(button)
+
+        return box
+    }
+
+    private fun openPicker(type: FrameType) {
+        val requestCode = when (type) {
+            FrameType.LIGHT -> 1101
+            FrameType.DARK -> 1102
+            FrameType.FLAT -> 1103
+            FrameType.BIAS -> 1104
+        }
+
         val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
             addCategory(Intent.CATEGORY_OPENABLE)
-            type = "*/*"
+            this.type = "*/*"
             putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
             putExtra(
                 Intent.EXTRA_MIME_TYPES,
@@ -224,7 +245,7 @@ class MainActivity : Activity() {
             )
         }
 
-        startActivityForResult(intent, 1001)
+        startActivityForResult(intent, requestCode)
     }
 
     @Deprecated("Legacy activity result API")
@@ -235,66 +256,130 @@ class MainActivity : Activity() {
     ) {
         super.onActivityResult(requestCode, resultCode, data)
 
-        if (requestCode != 1001 ||
-            resultCode != RESULT_OK ||
-            data == null
-        ) return
+        if (resultCode != RESULT_OK || data == null) return
+
+        val type = when (requestCode) {
+            1101 -> FrameType.LIGHT
+            1102 -> FrameType.DARK
+            1103 -> FrameType.FLAT
+            1104 -> FrameType.BIAS
+            else -> return
+        }
 
         val clip = data.clipData
 
         if (clip != null) {
             for (i in 0 until clip.itemCount) {
-                addFrame(clip.getItemAt(i).uri)
+                addFrame(type, clip.getItemAt(i).uri, data.flags)
             }
         } else {
-            data.data?.let { addFrame(it) }
+            data.data?.let {
+                addFrame(type, it, data.flags)
+            }
         }
 
-        updateFrameList()
+        updateFrameList(type)
+        updateTotalCount()
     }
 
-    private fun addFrame(uri: Uri) {
-        if (!selectedFrames.contains(uri)) {
-            selectedFrames.add(uri)
+    private fun addFrame(
+        type: FrameType,
+        uri: Uri,
+        flags: Int
+    ) {
+        val list = frames[type] ?: return
+
+        if (!list.contains(uri)) {
+            list.add(uri)
 
             try {
                 contentResolver.takePersistableUriPermission(
                     uri,
-                    Intent.FLAG_GRANT_READ_URI_PERMISSION
+                    flags and Intent.FLAG_GRANT_READ_URI_PERMISSION
                 )
             } catch (_: Exception) {
-                // Some document providers do not support persistence.
+                // Permission may already be available.
             }
         }
     }
 
-    private fun updateFrameList() {
-        frameList.removeAllViews()
+    private fun updateFrameList(type: FrameType) {
+        val list = frames[type] ?: return
+        val container = frameLists[type] ?: return
 
-        frameCount.text =
-            "${selectedFrames.size} images selected"
+        container.removeAllViews()
 
-        selectedFrames.forEachIndexed { index, uri ->
-            val name = uri.lastPathSegment
-                ?.substringAfterLast('/')
-                ?: "Image ${index + 1}"
+        frameCounts[type]?.text = "${list.size} files"
 
-            frameList.addView(label(
-                "${index + 1}. $name",
+        list.forEachIndexed { index, uri ->
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+            }
+
+            val name = label(
+                "${index + 1}. ${displayName(uri)}",
                 12f,
                 white,
                 false
-            ), margin(0, 5, 0, 5))
+            )
+
+            row.addView(
+                name,
+                LinearLayout.LayoutParams(0, dp(40), 1f)
+            )
+
+            val remove = TextView(this).apply {
+                text = "REMOVE"
+                textSize = 10f
+                setTextColor(Color.rgb(255, 120, 120))
+                gravity = Gravity.CENTER
+                setPadding(dp(8), dp(8), dp(8), dp(8))
+
+                setOnClickListener {
+                    list.remove(uri)
+                    updateFrameList(type)
+                    updateTotalCount()
+                }
+            }
+
+            row.addView(remove)
+            container.addView(row)
         }
+    }
+
+    private fun displayName(uri: Uri): String {
+        return try {
+            contentResolver.query(
+                uri,
+                arrayOf(OpenableColumns.DISPLAY_NAME),
+                null,
+                null,
+                null
+            )?.use { cursor ->
+                if (cursor.moveToFirst()) {
+                    cursor.getString(0) ?: "Image file"
+                } else {
+                    "Image file"
+                }
+            } ?: "Image file"
+        } catch (_: Exception) {
+            uri.lastPathSegment ?: "Image file"
+        }
+    }
+
+    private fun updateTotalCount() {
+        val total = frames.values.sumOf { it.size }
+        totalCount.text = "Total: $total images"
     }
 
     private fun updateEngineStatus() {
         engineStatus.text = try {
             NativeBridge.engineStatus()
-        } catch (e: Exception) {
+        } catch (_: Exception) {
             "Native core unavailable"
-        } catch (e: UnsatisfiedLinkError) {
-            "Native library could not be loaded"
+        } catch (_: UnsatisfiedLinkError) {
+            "Native library unavailable"
         }
     }
 
@@ -322,9 +407,7 @@ class MainActivity : Activity() {
             text = value
             textSize = size
             setTextColor(color)
-            if (bold) {
-                setTypeface(null, Typeface.BOLD)
-            }
+            if (bold) setTypeface(null, Typeface.BOLD)
         }
     }
 
@@ -361,12 +444,7 @@ class MainActivity : Activity() {
             LinearLayout.LayoutParams.MATCH_PARENT,
             LinearLayout.LayoutParams.WRAP_CONTENT
         ).apply {
-            setMargins(
-                dp(left),
-                dp(top),
-                dp(right),
-                dp(bottom)
-            )
+            setMargins(dp(left), dp(top), dp(right), dp(bottom))
         }
     }
 
