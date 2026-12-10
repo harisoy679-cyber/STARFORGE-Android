@@ -17,6 +17,7 @@ import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import org.json.JSONArray
+import java.io.File
 import java.util.concurrent.Executors
 
 class MainActivity : Activity() {
@@ -39,6 +40,7 @@ class MainActivity : Activity() {
     private lateinit var inspectionStatus: TextView
     private lateinit var inspectionResults: LinearLayout
     private lateinit var processButton: Button
+    private lateinit var process16Button: Button
 
     private val inspectionExecutor = Executors.newSingleThreadExecutor()
 
@@ -90,7 +92,9 @@ class MainActivity : Activity() {
         project.addView(
             label(
                 "Organize and process your astronomical frames.",
-                13f, muted, false
+                13f,
+                muted,
+                false
             )
         )
 
@@ -115,13 +119,17 @@ class MainActivity : Activity() {
         inspector.addView(
             label(
                 "Inspect imported files and convert RAW Bayer data.",
-                13f, muted, false
+                13f,
+                muted,
+                false
             )
         )
 
         inspectionStatus = label(
             "Ready to inspect files.",
-            12f, muted, false
+            12f,
+            muted,
+            false
         )
 
         inspector.addView(
@@ -203,7 +211,9 @@ class MainActivity : Activity() {
 
         engineStatus = label(
             "Checking native core...",
-            13f, muted, false
+            13f,
+            muted,
+            false
         )
 
         engine.addView(engineStatus)
@@ -211,13 +221,16 @@ class MainActivity : Activity() {
         engine.addView(
             label(
                 "STARFORGE native RGB stacking engine.",
-                12f, muted, false
+                12f,
+                muted,
+                false
             ),
             margin(0, 9, 0, 0)
         )
 
         root.addView(engine, margin(0, 0, 0, 20))
 
+        // Existing 8-bit stacking button
         processButton = actionButton(
             "STACK IMAGES",
             Color.rgb(49, 110, 170)
@@ -228,6 +241,21 @@ class MainActivity : Activity() {
         }
 
         root.addView(processButton)
+
+        // New 16-bit stacking button
+        process16Button = actionButton(
+            "STACK 16-BIT",
+            Color.rgb(105, 85, 170)
+        )
+
+        process16Button.setOnClickListener {
+            start16BitStacking()
+        }
+
+        root.addView(
+            process16Button,
+            margin(0, 10, 0, 0)
+        )
 
         root.addView(
             label("STARFORGE • ANDROID", 11f, muted, false).apply {
@@ -246,6 +274,10 @@ class MainActivity : Activity() {
 
         updateTotalCount()
     }
+
+    // --------------------------------------------------
+    // EXISTING 8-BIT STACKING
+    // --------------------------------------------------
 
     private fun startStacking() {
         val lightFrames = frames[FrameType.LIGHT].orEmpty().toList()
@@ -283,7 +315,9 @@ class MainActivity : Activity() {
             )
 
             runOnUiThread {
-                if (isFinishing || isDestroyed) return@runOnUiThread
+                if (isFinishing || isDestroyed) {
+                    return@runOnUiThread
+                }
 
                 processButton.isEnabled = true
                 processButton.text = "STACK IMAGES"
@@ -296,7 +330,7 @@ class MainActivity : Activity() {
                     if (!outputPath.isNullOrBlank()) {
                         StackPreviewDialog.show(
                             this@MainActivity,
-                            java.io.File(outputPath)
+                            File(outputPath)
                         )
                     }
                 }
@@ -313,6 +347,83 @@ class MainActivity : Activity() {
             }
         }
     }
+
+    // --------------------------------------------------
+    // NEW 16-BIT STACKING
+    // --------------------------------------------------
+
+    private fun start16BitStacking() {
+        val lightFrames = frames[FrameType.LIGHT].orEmpty().toList()
+
+        if (lightFrames.size < 2) {
+            Toast.makeText(
+                this,
+                "Import at least two LIGHT frames.",
+                Toast.LENGTH_LONG
+            ).show()
+            return
+        }
+
+        if (lightFrames.any {
+            !displayName(it).endsWith(".dng", ignoreCase = true)
+        }) {
+            Toast.makeText(
+                this,
+                "Pengujian 16-bit hanya mendukung frame DNG.",
+                Toast.LENGTH_LONG
+            ).show()
+            return
+        }
+
+        process16Button.isEnabled = false
+        process16Button.text = "PROCESSING 16-BIT..."
+
+        inspectionStatus.text = "STARFORGE 16-bit stacking started..."
+
+        inspectionExecutor.execute {
+            val result = Starforge16StackingWorkflow.process(
+                this@MainActivity,
+                lightFrames,
+                RgbStackingManager.METHOD_AVERAGE
+            )
+
+            runOnUiThread {
+                if (isFinishing || isDestroyed) {
+                    return@runOnUiThread
+                }
+
+                process16Button.isEnabled = true
+                process16Button.text = "STACK 16-BIT"
+
+                inspectionStatus.text = "16-bit stacking result: $result"
+
+                if (result.startsWith("OK|")) {
+                    val outputPath = result.split("|").getOrNull(3)
+
+                    if (!outputPath.isNullOrBlank()) {
+                        Stack16PreviewDialog.show(
+                            this@MainActivity,
+                            File(outputPath)
+                        )
+                    }
+                }
+
+                Toast.makeText(
+                    this,
+                    if (result.startsWith("OK|")) {
+                        "STARFORGE 16-bit stacking successful!"
+                    } else {
+                        result
+                    },
+                    Toast.LENGTH_LONG
+                ).show()
+            }
+        }
+    }
+
+    // --------------------------------------------------
+    // RAW FILE OPERATIONS
+    // --------------------------------------------------
 
     private fun findFirstDng(): Uri? {
         return frames.values
@@ -343,7 +454,9 @@ class MainActivity : Activity() {
             )
 
             runOnUiThread {
-                if (isFinishing || isDestroyed) return@runOnUiThread
+                if (isFinishing || isDestroyed) {
+                    return@runOnUiThread
+                }
 
                 inspectionStatus.text = "RAW decoder: $result"
 
@@ -381,7 +494,9 @@ class MainActivity : Activity() {
             )
 
             runOnUiThread {
-                if (isFinishing || isDestroyed) return@runOnUiThread
+                if (isFinishing || isDestroyed) {
+                    return@runOnUiThread
+                }
 
                 inspectionStatus.text = "Demosaicing: $result"
 
@@ -397,6 +512,10 @@ class MainActivity : Activity() {
             }
         }
     }
+
+    // --------------------------------------------------
+    // FRAME MANAGEMENT
+    // --------------------------------------------------
 
     private fun createFrameCard(type: FrameType): LinearLayout {
         val box = card()
@@ -591,7 +710,9 @@ class MainActivity : Activity() {
             row.addView(
                 label(
                     "${index + 1}. ${displayName(uri)}",
-                    12f, white, false
+                    12f,
+                    white,
+                    false
                 ),
                 LinearLayout.LayoutParams(0, dp(40), 1f)
             )
@@ -612,6 +733,10 @@ class MainActivity : Activity() {
             container.addView(row)
         }
     }
+
+    // --------------------------------------------------
+    // FILE INSPECTION
+    // --------------------------------------------------
 
     private fun inspectAllFrames() {
         val targets = FrameType.values().flatMap { type ->
@@ -641,7 +766,9 @@ class MainActivity : Activity() {
             }
 
             runOnUiThread {
-                if (isFinishing || isDestroyed) return@runOnUiThread
+                if (isFinishing || isDestroyed) {
+                    return@runOnUiThread
+                }
 
                 inspectionResults.removeAllViews()
 
@@ -658,20 +785,29 @@ class MainActivity : Activity() {
                     )
 
                     reportCard.addView(
-                        label("Format: ${result.format}", 12f, white, false)
+                        label(
+                            "Format: ${result.format}",
+                            12f,
+                            white,
+                            false
+                        )
                     )
 
                     reportCard.addView(
                         label(
                             "Size: ${formatFileSize(result.fileSize)}",
-                            12f, muted, false
+                            12f,
+                            muted,
+                            false
                         )
                     )
 
                     reportCard.addView(
                         label(
                             "Readable: ${if (result.readable) "YES" else "NO"}",
-                            12f, muted, false
+                            12f,
+                            muted,
+                            false
                         )
                     )
 
@@ -684,7 +820,9 @@ class MainActivity : Activity() {
                                     "NOT RECOGNIZED"
                                 }
                             }",
-                            12f, muted, false
+                            12f,
+                            muted,
+                            false
                         )
                     )
 
@@ -715,12 +853,18 @@ class MainActivity : Activity() {
         }
     }
 
+    // --------------------------------------------------
+    // GENERAL HELPERS
+    // --------------------------------------------------
+
     private fun displayName(uri: Uri): String {
         return try {
             contentResolver.query(
                 uri,
                 arrayOf(OpenableColumns.DISPLAY_NAME),
-                null, null, null
+                null,
+                null,
+                null
             )?.use { cursor ->
                 if (cursor.moveToFirst()) {
                     cursor.getString(0) ?: "Image file"
