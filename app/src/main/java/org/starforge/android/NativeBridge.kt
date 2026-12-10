@@ -16,4 +16,9 @@ object NativeBridge {
         inputPath: String,
         outputPath: String
     ): String
+
+    external fun demosaicRawToPpm(
+        inputPath: String,
+        outputPath: String
+    ): String
 }
