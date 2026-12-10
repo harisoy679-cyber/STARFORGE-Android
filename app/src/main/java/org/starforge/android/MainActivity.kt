@@ -110,7 +110,7 @@ class MainActivity : Activity() {
 
         inspector.addView(
             label(
-                "Check imported image files and their basic file signatures.",
+                "Check imported image files and convert RAW Bayer data.",
                 13f, muted, false
             )
         )
@@ -141,6 +141,20 @@ class MainActivity : Activity() {
 
         inspector.addView(
             decodeButton,
+            margin(0, 8, 0, 0)
+        )
+
+        val demosaicButton = actionButton(
+            "DEMOSAIC FIRST DNG",
+            Color.rgb(65, 135, 105)
+        )
+
+        demosaicButton.setOnClickListener {
+            demosaicFirstDng()
+        }
+
+        inspector.addView(
+            demosaicButton,
             margin(0, 8, 0, 0)
         )
 
@@ -237,12 +251,16 @@ class MainActivity : Activity() {
         updateTotalCount()
     }
 
-    private fun decodeFirstDng() {
-        val target = frames.values
+    private fun findFirstDng(): Uri? {
+        return frames.values
             .flatten()
             .firstOrNull {
                 displayName(it).endsWith(".dng", ignoreCase = true)
             }
+    }
+
+    private fun decodeFirstDng() {
+        val target = findFirstDng()
 
         if (target == null) {
             Toast.makeText(
@@ -270,6 +288,44 @@ class MainActivity : Activity() {
                     this,
                     if (result.startsWith("OK|")) {
                         "RAW decoding successful"
+                    } else {
+                        result
+                    },
+                    Toast.LENGTH_LONG
+                ).show()
+            }
+        }
+    }
+
+    private fun demosaicFirstDng() {
+        val target = findFirstDng()
+
+        if (target == null) {
+            Toast.makeText(
+                this,
+                "Import a DNG file first.",
+                Toast.LENGTH_LONG
+            ).show()
+            return
+        }
+
+        inspectionStatus.text = "Converting RAW Bayer to RGB..."
+
+        inspectionExecutor.execute {
+            val result = RawMosaicDecoder.demosaic(
+                this@MainActivity,
+                target
+            )
+
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+
+                inspectionStatus.text = "Demosaicing: $result"
+
+                Toast.makeText(
+                    this,
+                    if (result.startsWith("OK|")) {
+                        "RAW to RGB conversion successful"
                     } else {
                         result
                     },
