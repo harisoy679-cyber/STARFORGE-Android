@@ -6,11 +6,13 @@ import android.app.AlertDialog
 import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
 import android.view.Gravity
+import android.view.View
 import android.view.ViewGroup
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.TextView
+import android.widget.Toast
 import java.io.File
 import java.util.concurrent.Executors
 
@@ -50,7 +52,18 @@ object Stack16PreviewDialog {
         }
 
         container.addView(title)
-        container.addView(status)
+
+        container.addView(
+            status,
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply {
+                topMargin = 12
+                bottomMargin = 8
+            }
+        )
+
         container.addView(progress)
 
         container.addView(
@@ -64,9 +77,71 @@ object Stack16PreviewDialog {
         val dialog = AlertDialog.Builder(activity)
             .setView(container)
             .setPositiveButton("CLOSE", null)
+            .setNeutralButton("SAVE TIFF 16-BIT", null)
             .create()
 
         dialog.show()
+
+        dialog.getButton(AlertDialog.BUTTON_NEUTRAL)
+            .setOnClickListener {
+
+                if (!imageFile.exists()) {
+                    status.text = "Stacked image file not found"
+                    return@setOnClickListener
+                }
+
+                val saveButton =
+                    dialog.getButton(AlertDialog.BUTTON_NEUTRAL)
+
+                saveButton.isEnabled = false
+                saveButton.text = "SAVING..."
+
+                status.text = "Exporting original 16-bit TIFF..."
+
+                executor.execute {
+                    val result = Tiff16Exporter.saveToGallery(
+                        activity,
+                        imageFile
+                    )
+
+                    activity.runOnUiThread {
+                        if (activity.isFinishing ||
+                            activity.isDestroyed ||
+                            !dialog.isShowing
+                        ) {
+                            return@runOnUiThread
+                        }
+
+                        saveButton.isEnabled = true
+                        saveButton.text = "SAVE TIFF 16-BIT"
+
+                        if (result.isSuccess) {
+                            val location = result.getOrThrow()
+
+                            status.text = "16-bit TIFF saved successfully"
+
+                            Toast.makeText(
+                                activity,
+                                "Saved to $location",
+                                Toast.LENGTH_LONG
+                            ).show()
+
+                        } else {
+                            val message =
+                                result.exceptionOrNull()?.message
+                                    ?: "TIFF export failed"
+
+                            status.text = message
+
+                            Toast.makeText(
+                                activity,
+                                message,
+                                Toast.LENGTH_LONG
+                            ).show()
+                        }
+                    }
+                }
+            }
 
         executor.execute {
             val bitmap = Ppm16PreviewLoader.load(imageFile)
@@ -80,7 +155,7 @@ object Stack16PreviewDialog {
                     return@runOnUiThread
                 }
 
-                progress.visibility = android.view.View.GONE
+                progress.visibility = View.GONE
 
                 if (bitmap != null) {
                     imageView.setImageBitmap(bitmap)
