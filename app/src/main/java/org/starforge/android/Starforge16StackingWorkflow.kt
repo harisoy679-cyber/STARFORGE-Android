@@ -17,10 +17,6 @@ object Starforge16StackingWorkflow {
             return "ERROR|Minimal dua frame LIGHT diperlukan"
         }
 
-        if (lightFrames.size > 2) {
-            return "ERROR|Pengujian awal dibatasi dua frame"
-        }
-
         if (method !in 0..2) {
             return "ERROR|Metode stacking tidak valid"
         }
@@ -28,7 +24,9 @@ object Starforge16StackingWorkflow {
         val rgb16Files = mutableListOf<File>()
 
         return try {
+
             for ((index, uri) in lightFrames.withIndex()) {
+
                 val conversion = Raw16DemosaicManager.convert(
                     context,
                     uri
@@ -62,9 +60,14 @@ object Starforge16StackingWorkflow {
             result
 
         } catch (error: Exception) {
+
             "ERROR|${error.message ?: "Stacking 16-bit gagal"}"
+
         } finally {
-            rgb16Files.forEach { it.delete() }
+
+            rgb16Files.forEach { file ->
+                file.delete()
+            }
         }
     }
 }
