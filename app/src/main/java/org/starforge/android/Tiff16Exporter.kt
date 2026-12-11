@@ -13,7 +13,10 @@ import java.io.OutputStream
 
 object Tiff16Exporter {
 
-    private const val TIFF_ENTRY_COUNT = 11
+    private const val TIFF_ENTRY_COUNT = 13
+    private const val IMAGE_DESCRIPTION =
+        "STARFORGE 16-bit RGB stacked image"
+    private const val SOFTWARE_NAME = "STARFORGE Android"
 
     fun saveToGallery(
         context: Context,
@@ -28,7 +31,7 @@ object Tiff16Exporter {
 
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
             return Result.failure(
-                Exception("Ekspor TIFF ke Galeri memerlukan Android 10 atau lebih baru")
+                Exception("Ekspor TIFF memerlukan Android 10 atau lebih baru")
             )
         }
 
@@ -70,37 +73,36 @@ object Tiff16Exporter {
                 null
             )
 
-            Result.success(
-                "Pictures/STARFORGE/$fileName"
-            )
+            Result.success("Pictures/STARFORGE/$fileName")
 
         } catch (error: Exception) {
             imageUri?.let {
                 try {
-                    context.contentResolver.delete(it, null, null)
+                    resolverDelete(context, it)
                 } catch (_: Exception) {
                 }
             }
 
             Result.failure(
-                Exception(
-                    error.message ?: "Ekspor TIFF 16-bit gagal"
-                )
+                Exception(error.message ?: "Ekspor TIFF 16-bit gagal")
             )
         }
+    }
+
+    private fun resolverDelete(
+        context: Context,
+        uri: android.net.Uri
+    ) {
+        context.contentResolver.delete(uri, null, null)
     }
 
     private fun writeTiff16(
         ppmFile: File,
         output: OutputStream
     ) {
-        BufferedInputStream(
-            FileInputStream(ppmFile)
-        ).use { input ->
+        BufferedInputStream(FileInputStream(ppmFile)).use { input ->
 
-            val magic = readToken(input)
-
-            if (magic != "P6") {
+            if (readToken(input) != "P6") {
                 throw Exception("Format file bukan PPM P6")
             }
 
@@ -127,17 +129,30 @@ object Tiff16Exporter {
             if (rowBytesLong > Int.MAX_VALUE ||
                 pixelBytes > 0xFFFFFFFFL
             ) {
-                throw Exception("Ukuran gambar terlalu besar untuk TIFF klasik")
+                throw Exception("Ukuran gambar terlalu besar")
             }
 
-            val rowBytes = rowBytesLong.toInt()
+            val descriptionBytes =
+                (IMAGE_DESCRIPTION + "\u0000").toByteArray(Charsets.US_ASCII)
+
+            val softwareBytes =
+                (SOFTWARE_NAME + "\u0000").toByteArray(Charsets.US_ASCII)
 
             val ifdOffset = 8L
             val ifdSize = 2L + TIFF_ENTRY_COUNT * 12L + 4L
 
             val bitsOffset = ifdOffset + ifdSize
             val sampleFormatOffset = bitsOffset + 6L
-            val pixelDataOffset = sampleFormatOffset + 6L
+            val descriptionOffset = sampleFormatOffset + 6L
+            val softwareOffset =
+                descriptionOffset + descriptionBytes.size
+
+            val pixelDataOffset =
+                (softwareOffset + softwareBytes.size + 1L) and -2L
+
+            if (pixelDataOffset + pixelBytes > 0xFFFFFFFFL) {
+                throw Exception("Gambar terlalu besar untuk TIFF klasik")
+            }
 
             // TIFF header: little-endian
             output.write('I'.code)
@@ -148,53 +163,62 @@ object Tiff16Exporter {
             // Image File Directory
             writeShortLE(output, TIFF_ENTRY_COUNT)
 
-            // ImageWidth
             writeEntry(output, 256, 4, 1, width.toLong())
-
-            // ImageLength
             writeEntry(output, 257, 4, 1, height.toLong())
-
-            // BitsPerSample: R=16, G=16, B=16
             writeEntry(output, 258, 3, 3, bitsOffset)
-
-            // Compression: none
             writeEntry(output, 259, 3, 1, 1)
-
-            // PhotometricInterpretation: RGB
             writeEntry(output, 262, 3, 1, 2)
 
-            // StripOffsets
+            // ImageDescription
+            writeEntry(
+                output,
+                270,
+                2,
+                descriptionBytes.size,
+                descriptionOffset
+            )
+
             writeEntry(output, 273, 4, 1, pixelDataOffset)
-
-            // SamplesPerPixel: RGB
             writeEntry(output, 277, 3, 1, 3)
-
-            // RowsPerStrip
             writeEntry(output, 278, 4, 1, height.toLong())
-
-            // StripByteCounts
             writeEntry(output, 279, 4, 1, pixelBytes)
-
-            // PlanarConfiguration: chunky RGB
             writeEntry(output, 284, 3, 1, 1)
 
-            // SampleFormat: unsigned integer for all channels
+            // Software
+            writeEntry(
+                output,
+                305,
+                2,
+                softwareBytes.size,
+                softwareOffset
+            )
+
+            // SampleFormat
             writeEntry(output, 339, 3, 3, sampleFormatOffset)
 
-            // Next IFD offset: none
+            // No next IFD
             writeIntLE(output, 0)
 
-            // BitsPerSample array
+            // BitsPerSample: RGB 16-bit
             writeShortLE(output, 16)
             writeShortLE(output, 16)
             writeShortLE(output, 16)
 
-            // SampleFormat array: unsigned integer
+            // SampleFormat: unsigned integer
             writeShortLE(output, 1)
             writeShortLE(output, 1)
             writeShortLE(output, 1)
 
-            // Convert PPM big-endian samples to TIFF little-endian
+            // Metadata strings
+            output.write(descriptionBytes)
+            output.write(softwareBytes)
+
+            if ((softwareOffset + softwareBytes.size) % 2L != 0L) {
+                output.write(0)
+            }
+
+            // Read PPM big-endian and write TIFF little-endian
+            val rowBytes = rowBytesLong.toInt()
             val row = ByteArray(rowBytes)
 
             repeat(height) {
