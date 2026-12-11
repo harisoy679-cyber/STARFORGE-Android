@@ -5,7 +5,6 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
-#include <utility>
 #include <vector>
 
 namespace starforge {
@@ -14,96 +13,93 @@ static double average16(const std::vector<double>& values) {
     if (values.empty()) return 0.0;
 
     double sum = 0.0;
-
-    for (double value : values) {
-        sum += value;
-    }
+    for (double value : values) sum += value;
 
     return sum / static_cast<double>(values.size());
 }
 
-static double median16(std::vector<double> values) {
+// Median cepat menggunakan nth_element.
+static double median16(std::vector<double>& values) {
     if (values.empty()) return 0.0;
-
-    std::sort(values.begin(), values.end());
 
     const std::size_t middle = values.size() / 2;
 
+    std::nth_element(
+        values.begin(),
+        values.begin() + middle,
+        values.end()
+    );
+
+    const double upper = values[middle];
+
     if (values.size() % 2 == 0) {
-        return (values[middle - 1] + values[middle]) / 2.0;
+        const double lower = *std::max_element(
+            values.begin(),
+            values.begin() + middle
+        );
+
+        return (lower + upper) / 2.0;
     }
 
-    return values[middle];
+    return upper;
 }
 
-// Robust Sigma Clipping menggunakan median dan MAD.
-static double sigma16(const std::vector<double>& values) {
+// Buffer digunakan kembali untuk mengurangi alokasi memori.
+static double sigma16(
+    const std::vector<double>& values,
+    std::vector<double>& work,
+    std::vector<double>& deviations,
+    std::vector<double>& filtered
+) {
     if (values.empty()) return 0.0;
+    if (values.size() < 3) return average16(values);
 
-    if (values.size() < 3) {
-        return average16(values);
-    }
-
-    std::vector<double> samples = values;
+    work.assign(values.begin(), values.end());
 
     for (int iteration = 0; iteration < 3; ++iteration) {
-        if (samples.size() < 3) break;
+        if (work.size() < 3) break;
 
-        const double center = median16(samples);
+        const double center = median16(work);
 
-        std::vector<double> deviations;
-        deviations.reserve(samples.size());
+        deviations.clear();
 
-        for (double value : samples) {
+        for (double value : work) {
             deviations.push_back(std::abs(value - center));
         }
 
         const double mad = median16(deviations);
 
-        // Jika MAD hampir nol, pertahankan nilai yang
-        // sama dengan median untuk membuang pencilan ekstrem.
-        if (mad < 0.000001) {
-            std::vector<double> filtered;
+        filtered.clear();
 
-            for (double value : samples) {
+        if (mad < 0.000001) {
+            for (double value : work) {
                 if (std::abs(value - center) < 0.000001) {
                     filtered.push_back(value);
                 }
             }
 
-            if (filtered.empty()) {
-                return center;
-            }
+            if (filtered.empty()) return center;
 
-            samples = std::move(filtered);
+            work.assign(filtered.begin(), filtered.end());
             break;
         }
 
-        // Estimasi standar deviasi yang lebih tahan outlier.
-        const double robustSigma = 1.4826 * mad;
-        const double threshold = 3.0 * robustSigma;
+        const double threshold = 3.0 * 1.4826 * mad;
 
-        std::vector<double> filtered;
-        filtered.reserve(samples.size());
-
-        for (double value : samples) {
+        for (double value : work) {
             if (std::abs(value - center) <= threshold) {
                 filtered.push_back(value);
             }
         }
 
-        if (filtered.empty()) {
-            return center;
-        }
+        if (filtered.empty()) return center;
 
-        if (filtered.size() == samples.size()) {
-            break;
-        }
+        if (filtered.size() == work.size()) break;
 
-        samples = std::move(filtered);
+        work.assign(filtered.begin(), filtered.end());
     }
 
-    return average16(samples);
+    return average16(work);
 }
 
 bool stackRgbFrames16(
@@ -116,18 +112,22 @@ bool stackRgbFrames16(
         return false;
     }
 
-    if (method < 0 || method > 2) {
-        return false;
-    }
+    if (method < 0 || method > 2) return false;
 
     for (const auto* frame : frames) {
-        if (frame == nullptr) {
-            return false;
-        }
+        if (frame == nullptr) return false;
     }
 
+    // Semua buffer dibuat sekali, bukan setiap piksel.
     std::vector<double> samples;
+    std::vector<double> work;
+    std::vector<double> deviations;
+    std::vector<double> filtered;
+
     samples.reserve(frames.size());
+    work.reserve(frames.size());
+    deviations.reserve(frames.size());
+    filtered.reserve(frames.size());
 
     for (std::size_t pixel = 0; pixel < pixelCount; ++pixel) {
         for (std::size_t channel = 0; channel < 3; ++channel) {
@@ -148,7 +148,12 @@ bool stackRgbFrames16(
             } else if (method == 1) {
                 result = median16(samples);
             } else {
-                result = sigma16(samples);
+                result = sigma16(
+                    samples,
+                    work,
+                    deviations,
+                    filtered
+                );
             }
 
             result = std::clamp(result, 0.0, 65535.0);
