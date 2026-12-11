@@ -11,9 +11,11 @@ import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.provider.OpenableColumns
 import android.view.Gravity
+import android.widget.ArrayAdapter
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.ScrollView
+import android.widget.Spinner
 import android.widget.TextView
 import android.widget.Toast
 import org.json.JSONArray
@@ -41,6 +43,10 @@ class MainActivity : Activity() {
     private lateinit var inspectionResults: LinearLayout
     private lateinit var processButton: Button
     private lateinit var process16Button: Button
+    private lateinit var stackingMethodSpinner: Spinner
+
+    private var selectedStackingMethod =
+        RgbStackingManager.METHOD_AVERAGE
 
     private val inspectionExecutor = Executors.newSingleThreadExecutor()
 
@@ -181,17 +187,64 @@ class MainActivity : Activity() {
 
         root.addView(inspector, margin(0, 0, 0, 20))
 
+        // STACKING SETTINGS
+
         root.addView(sectionTitle("STACKING SETTINGS"))
 
         val settings = card()
 
         settings.addView(
-            label("Stacking method", 13f, muted, true)
+            label("16-bit stacking method", 13f, muted, true)
         )
 
+        val methods = listOf(
+            "Average",
+            "Median",
+            "Sigma Clipping"
+        )
+
+        stackingMethodSpinner = Spinner(this).apply {
+            adapter = ArrayAdapter(
+                this@MainActivity,
+                android.R.layout.simple_spinner_item,
+                methods
+            ).also {
+                it.setDropDownViewResource(
+                    android.R.layout.simple_spinner_dropdown_item
+                )
+            }
+
+            setSelection(0)
+
+            onItemSelectedListener =
+                object : android.widget.AdapterView.OnItemSelectedListener {
+
+                    override fun onItemSelected(
+                        parent: android.widget.AdapterView<*>?,
+                        view: android.view.View?,
+                        position: Int,
+                        id: Long
+                    ) {
+                        selectedStackingMethod = when (position) {
+                            0 -> RgbStackingManager.METHOD_AVERAGE
+                            1 -> RgbStackingManager.METHOD_MEDIAN
+                            2 -> RgbStackingManager.METHOD_SIGMA_CLIPPING
+                            else -> RgbStackingManager.METHOD_AVERAGE
+                        }
+                    }
+
+                    override fun onNothingSelected(
+                        parent: android.widget.AdapterView<*>?
+                    ) {
+                        selectedStackingMethod =
+                            RgbStackingManager.METHOD_AVERAGE
+                    }
+                }
+        }
+
         settings.addView(
-            label("Average", 17f, white, true),
-            margin(0, 7, 0, 14)
+            stackingMethodSpinner,
+            margin(0, 5, 0, 14)
         )
 
         settings.addView(
@@ -204,6 +257,8 @@ class MainActivity : Activity() {
         )
 
         root.addView(settings, margin(0, 0, 0, 20))
+
+        // NATIVE ENGINE
 
         root.addView(sectionTitle("NATIVE ENGINE"))
 
@@ -230,7 +285,8 @@ class MainActivity : Activity() {
 
         root.addView(engine, margin(0, 0, 0, 20))
 
-        // Existing 8-bit stacking button
+        // EXISTING 8-BIT STACKING BUTTON
+
         processButton = actionButton(
             "STACK IMAGES",
             Color.rgb(49, 110, 170)
@@ -242,7 +298,8 @@ class MainActivity : Activity() {
 
         root.addView(processButton)
 
-        // New 16-bit stacking button
+        // 16-BIT STACKING BUTTON
+
         process16Button = actionButton(
             "STACK 16-BIT",
             Color.rgb(105, 85, 170)
@@ -349,7 +406,7 @@ class MainActivity : Activity() {
     }
 
     // --------------------------------------------------
-    // NEW 16-BIT STACKING
+    // 16-BIT STACKING
     // --------------------------------------------------
 
     private fun start16BitStacking() {
@@ -375,16 +432,31 @@ class MainActivity : Activity() {
             return
         }
 
+        val method = selectedStackingMethod
+
+        if (
+            method == RgbStackingManager.METHOD_SIGMA_CLIPPING &&
+            lightFrames.size < 3
+        ) {
+            Toast.makeText(
+                this,
+                "Sigma Clipping memerlukan minimal tiga frame.",
+                Toast.LENGTH_LONG
+            ).show()
+            return
+        }
+
         process16Button.isEnabled = false
         process16Button.text = "PROCESSING 16-BIT..."
 
-        inspectionStatus.text = "STARFORGE 16-bit stacking started..."
+        inspectionStatus.text =
+            "STARFORGE 16-bit stacking started..."
 
         inspectionExecutor.execute {
             val result = Starforge16StackingWorkflow.process(
                 this@MainActivity,
                 lightFrames,
-                RgbStackingManager.METHOD_AVERAGE
+                method
             )
 
             runOnUiThread {
@@ -395,7 +467,8 @@ class MainActivity : Activity() {
                 process16Button.isEnabled = true
                 process16Button.text = "STACK 16-BIT"
 
-                inspectionStatus.text = "16-bit stacking result: $result"
+                inspectionStatus.text =
+                    "16-bit stacking result: $result"
 
                 if (result.startsWith("OK|")) {
                     val outputPath = result.split("|").getOrNull(3)
