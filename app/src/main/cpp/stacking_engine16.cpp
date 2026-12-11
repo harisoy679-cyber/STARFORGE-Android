@@ -3,17 +3,28 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstddef>
+#include <cstdint>
+#include <utility>
 #include <vector>
 
 namespace starforge {
 
 static double average16(const std::vector<double>& values) {
+    if (values.empty()) return 0.0;
+
     double sum = 0.0;
-    for (double value : values) sum += value;
+
+    for (double value : values) {
+        sum += value;
+    }
+
     return sum / static_cast<double>(values.size());
 }
 
 static double median16(std::vector<double> values) {
+    if (values.empty()) return 0.0;
+
     std::sort(values.begin(), values.end());
 
     const std::size_t middle = values.size() / 2;
@@ -25,34 +36,67 @@ static double median16(std::vector<double> values) {
     return values[middle];
 }
 
+// Robust Sigma Clipping menggunakan median dan MAD.
 static double sigma16(const std::vector<double>& values) {
-    if (values.size() < 3) return average16(values);
+    if (values.empty()) return 0.0;
+
+    if (values.size() < 3) {
+        return average16(values);
+    }
 
     std::vector<double> samples = values;
 
     for (int iteration = 0; iteration < 3; ++iteration) {
-        const double mean = average16(samples);
-        double variance = 0.0;
+        if (samples.size() < 3) break;
+
+        const double center = median16(samples);
+
+        std::vector<double> deviations;
+        deviations.reserve(samples.size());
 
         for (double value : samples) {
-            const double difference = value - mean;
-            variance += difference * difference;
+            deviations.push_back(std::abs(value - center));
         }
 
-        variance /= static_cast<double>(samples.size());
-        const double deviation = std::sqrt(variance);
+        const double mad = median16(deviations);
 
-        if (deviation < 0.000001) break;
+        // Jika MAD hampir nol, pertahankan nilai yang
+        // sama dengan median untuk membuang pencilan ekstrem.
+        if (mad < 0.000001) {
+            std::vector<double> filtered;
+
+            for (double value : samples) {
+                if (std::abs(value - center) < 0.000001) {
+                    filtered.push_back(value);
+                }
+            }
+
+            if (filtered.empty()) {
+                return center;
+            }
+
+            samples = std::move(filtered);
+            break;
+        }
+
+        // Estimasi standar deviasi yang lebih tahan outlier.
+        const double robustSigma = 1.4826 * mad;
+        const double threshold = 3.0 * robustSigma;
 
         std::vector<double> filtered;
+        filtered.reserve(samples.size());
 
         for (double value : samples) {
-            if (std::abs(value - mean) <= 2.5 * deviation) {
+            if (std::abs(value - center) <= threshold) {
                 filtered.push_back(value);
             }
         }
 
-        if (filtered.empty() || filtered.size() == samples.size()) {
+        if (filtered.empty()) {
+            return center;
+        }
+
+        if (filtered.size() == samples.size()) {
             break;
         }
 
@@ -72,10 +116,14 @@ bool stackRgbFrames16(
         return false;
     }
 
-    if (method < 0 || method > 2) return false;
+    if (method < 0 || method > 2) {
+        return false;
+    }
 
     for (const auto* frame : frames) {
-        if (frame == nullptr) return false;
+        if (frame == nullptr) {
+            return false;
+        }
     }
 
     std::vector<double> samples;
