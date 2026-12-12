@@ -28,9 +28,13 @@ object Raw16DemosaicManager {
                 throw Exception("File DNG kosong")
             }
 
-            outputFile = File(
-                context.cacheDir,
-                "starforge_rgb16_${System.currentTimeMillis()}.ppm"
+            // createTempFile guarantees a unique path even when many DNGs are
+            // converted in the same millisecond. Timestamp-only names could collide;
+            // deleting a rejected frame could then remove another LIGHT's file.
+            outputFile = File.createTempFile(
+                "starforge_rgb16_",
+                ".ppm",
+                context.cacheDir
             )
 
             val response = NativeBridge.demosaicRawToPpm16(
