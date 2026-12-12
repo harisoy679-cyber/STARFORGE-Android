@@ -16,6 +16,89 @@ object Starforge16StackingWorkflow {
         else StandardImage16Converter.convert(context, uri)
     }
 
+
+    private data class Crop(val left: Int, val top: Int, val width: Int, val height: Int)
+
+    private fun readPpmDimensions(file: File): Pair<Int, Int> {
+        file.inputStream().buffered().use { input ->
+            fun token(): String {
+                val b = StringBuilder()
+                var c: Int
+                do {
+                    c = input.read()
+                    if (c == '#'.code) { while (input.read() != '\n'.code) {} }
+                } while (c >= 0 && c.toChar().isWhitespace())
+                while (c >= 0 && !c.toChar().isWhitespace()) { b.append(c.toChar()); c = input.read() }
+                return b.toString()
+            }
+            require(token() == "P6") { "Header PPM tidak valid" }
+            val w = token().toInt()
+            val h = token().toInt()
+            require(token() == "65535") { "Frame bukan PPM 16-bit" }
+            return w to h
+        }
+    }
+
+    // Find the largest conservative rectangle that remains valid in every transformed frame.
+    private fun commonValidCrop(width: Int, height: Int, transforms: List<DoubleArray>): Crop? {
+        var best: Crop? = null
+        var runTop = -1
+        var runLeft = 0
+        var runRight = width - 1
+        var bestArea = 0L
+        fun finish(bottomExclusive: Int) {
+            if (runTop >= 0 && runRight - runLeft >= 16) {
+                val h = bottomExclusive - runTop
+                val area = (runRight - runLeft).toLong() * h.toLong()
+                if (h >= 16 && area > bestArea) {
+                    bestArea = area
+                    best = Crop(runLeft, runTop, runRight - runLeft, h)
+                }
+            }
+        }
+        for (y in 0 until height) {
+            var left = 0.0
+            var right = (width - 1).toDouble()
+            var valid = true
+            for (t in transforms) {
+                fun constrain(a: Double, b: Double, low: Double, high: Double): Boolean {
+                    if (kotlin.math.abs(a) < 1e-9) return b in low..high
+                    val x1 = (low - b) / a
+                    val x2 = (high - b) / a
+                    left = maxOf(left, minOf(x1, x2))
+                    right = minOf(right, maxOf(x1, x2))
+                    return left <= right
+                }
+                if (!constrain(t[0], t[1] * y + t[2], 1.0, width - 2.0) ||
+                    !constrain(t[3], t[4] * y + t[5], 1.0, height - 2.0)) {
+                    valid = false
+                    break
+                }
+            }
+            val l = kotlin.math.ceil(left).toInt().coerceAtLeast(0)
+            val r = kotlin.math.floor(right).toInt().coerceAtMost(width - 1)
+            if (!valid || r - l < 16) {
+                if (runTop >= 0) finish(y)
+                runTop = -1
+                continue
+            }
+            if (runTop < 0) {
+                runTop = y; runLeft = l; runRight = r
+            } else {
+                val nextLeft = maxOf(runLeft, l)
+                val nextRight = minOf(runRight, r)
+                if (nextRight - nextLeft < 16) {
+                    finish(y)
+                    runTop = y; runLeft = l; runRight = r
+                } else {
+                    runLeft = nextLeft; runRight = nextRight
+                }
+            }
+        }
+        if (runTop >= 0) finish(height)
+        return best
+    }
+
     fun process(
         context: Context, lightFrames: List<Uri>, method: Int,
         darkFrames: List<Uri> = emptyList(), flatFrames: List<Uri> = emptyList(),
@@ -75,10 +158,56 @@ object Starforge16StackingWorkflow {
                 }
                 calibratedLights.add(calibrated); temporary.add(calibrated)
             }
+            // Star registration on downsampled luminance images.
+            val registrationScale = 4
+            val grayFiles = calibratedLights.mapIndexed { index, file ->
+                val gray = File(context.cacheDir, "starforge_luma_" + System.nanoTime() + "_" + index + ".pgm")
+                if (!DssNativeBridge.createLuminancePgm16(file.absolutePath, gray.absolutePath, registrationScale)) {
+                    gray.delete()
+                    throw IllegalStateException("Gagal membuat luminance frame " + (index + 1) + " untuk registrasi bintang")
+                }
+                temporary.add(gray)
+                gray
+            }
+            val transforms = mutableListOf(doubleArrayOf(1.0, 0.0, 0.0, 0.0, 1.0, 0.0))
+            val registrationReports = mutableListOf<String>()
+            for (index in 1 until grayFiles.size) {
+                val fit = DssNativeBridge.registerAffine(grayFiles.first().absolutePath, grayFiles[index].absolutePath,
+                    1200.0, 2500, 2.5)
+                if (fit.size < 8) return "ERROR|Registrasi bintang frame " + (index + 1) + " gagal: bintang tidak cukup cocok"
+                val inliers = fit[6].toInt()
+                val matches = fit[7].toInt()
+                val ratio = if (matches > 0) inliers.toDouble() / matches else 0.0
+                val scaleX = kotlin.math.hypot(fit[0], fit[3])
+                val scaleY = kotlin.math.hypot(fit[1], fit[4])
+                val determinant = fit[0] * fit[4] - fit[1] * fit[3]
+                if (inliers < 8 || ratio < 0.30 || determinant <= 0.0 ||
+                    scaleX !in 0.80..1.20 || scaleY !in 0.80..1.20) {
+                    return "ERROR|Registrasi frame " + (index + 1) + " tidak meyakinkan (inlier " + inliers + "/" + matches + "). Periksa frame dan fokus."
+                }
+                transforms.add(doubleArrayOf(fit[0], fit[1], fit[2] * registrationScale,
+                    fit[3], fit[4], fit[5] * registrationScale))
+                registrationReports.add("F" + (index + 1) + ":" + inliers + "/" + matches)
+            }
+
+            val dimensions = readPpmDimensions(calibratedLights.first())
+            val crop = commonValidCrop(dimensions.first, dimensions.second, transforms)
+                ?: return "ERROR|Area overlap antar frame terlalu kecil untuk stacking"
+            val alignedLights = mutableListOf<File>()
+            for ((index, light) in calibratedLights.withIndex()) {
+                val aligned = File(context.cacheDir, "starforge_aligned_" + System.nanoTime() + "_" + index + ".ppm")
+                if (!DssNativeBridge.warpRgbPpm16(light.absolutePath, aligned.absolutePath,
+                        transforms[index], crop.left, crop.top, crop.width, crop.height)) {
+                    aligned.delete()
+                    return "ERROR|Penyelarasan frame " + (index + 1) + " gagal saat resampling"
+                }
+                alignedLights.add(aligned); temporary.add(aligned)
+            }
+
             val output = File(context.getExternalFilesDir(null), "STARFORGE_Stacked16_" + System.currentTimeMillis() + ".ppm")
-            val result = RgbStacking16Manager.stack(calibratedLights, output, method)
+            val result = RgbStacking16Manager.stack(alignedLights, output, method)
             if (!result.startsWith("OK|")) { output.delete(); return result }
-            result
+            result + "|REGISTERED|" + registrationReports.joinToString(",") + "|CROP:" + crop.width + "x" + crop.height
         } catch (error: UnsatisfiedLinkError) {
             "ERROR|Native RGB calibration engine tidak tersedia"
         } catch (error: Exception) {

@@ -21,6 +21,13 @@ object DssNativeBridge {
     external fun calibratePgm(lightPath: String, darkPath: String, flatPath: String,
                               biasPath: String, outputPath: String): Boolean
 
+    /** Creates a downsampled 16-bit luminance PGM from an RGB PPM. */
+    external fun createLuminancePgm16(inputPath: String, outputPath: String, scale: Int = 4): Boolean
+
+    /** Warps a calibrated RGB frame into reference coordinates and crops to the common valid area. */
+    external fun warpRgbPpm16(inputPath: String, outputPath: String, transform: DoubleArray,
+                              cropX: Int, cropY: Int, outputWidth: Int, outputHeight: Int): Boolean
+
     /** Applies master-frame calibration to a 16-bit RGB P6 image. */
     external fun calibrateRgbPpm16(lightPath: String, darkPath: String?, flatPath: String?,
                                    biasPath: String?, outputPath: String): Boolean
