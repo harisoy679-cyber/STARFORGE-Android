@@ -182,7 +182,7 @@ class MainActivity : Activity() {
         val profile = card()
         profile.addView(label("INTEGRATION METHOD", 10f, accent, true))
         profile.addView(label("Choose how outliers and signal samples are combined.", 11f, muted, false), margin(0, 5, 0, 9))
-        val methods = listOf("Average", "Median", "Sigma Clipping")
+        val methods = listOf("Average", "Median", "Sigma Clipping", "Kappa-Sigma Clipping")
         stackingMethodSpinner = Spinner(this).apply {
             adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_item, methods).also {
                 it.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
@@ -193,6 +193,7 @@ class MainActivity : Activity() {
                     selectedStackingMethod = when (position) {
                         1 -> RgbStackingManager.METHOD_MEDIAN
                         2 -> RgbStackingManager.METHOD_SIGMA_CLIPPING
+                        3 -> RgbStackingManager.METHOD_KAPPA_SIGMA_CLIPPING
                         else -> RgbStackingManager.METHOD_AVERAGE
                     }
                 }
@@ -366,7 +367,7 @@ class MainActivity : Activity() {
         val method = selectedStackingMethod
 
         if (
-            method == RgbStackingManager.METHOD_SIGMA_CLIPPING &&
+            method in RgbStackingManager.METHOD_SIGMA_CLIPPING..RgbStackingManager.METHOD_KAPPA_SIGMA_CLIPPING &&
             lightFrames.size < 3
         ) {
             Toast.makeText(
