@@ -70,8 +70,22 @@ Java_org_starforge_android_DssNativeBridge_registerAffine(JNIEnv* e,jobject,jstr
  auto str=[&](jstring s){if(!s)return std::string();const char*c=e->GetStringUTFChars(s,nullptr);if(!c)return std::string();std::string v(c);e->ReleaseStringUTFChars(s,c);return v;};
  Image a,b;if(!readPgm(str(ref),a)||!readPgm(str(target),b)||a.w!=b.w||a.h!=b.h)return e->NewDoubleArray(0);
  auto sa=stars(a,threshold,std::clamp((int)maxStars,20,5000));auto sb=stars(b,threshold,std::clamp((int)maxStars,20,5000));
- std::vector<Pair> pairs;std::vector<bool> used(sb.size(),false);
- for(const auto& s:sa){double best=12.0;int bi=-1;for(size_t j=0;j<sb.size();j++){if(used[j])continue;double d=std::hypot(sb[j].x-s.x,sb[j].y-s.y);if(d<best){best=d;bi=(int)j;}}if(bi>=0){used[(size_t)bi]=true;pairs.push_back({s.x,s.y,sb[(size_t)bi].x,sb[(size_t)bi].y});}}
+ // Reciprocal nearest-neighbour matching rejects many accidental pairings
+ // in crowded star fields. Keep the radius conservative: this stage estimates
+ // an initial transform, while RANSAC handles remaining mismatches.
+ std::vector<int> nearestB(sa.size(),-1), nearestA(sb.size(),-1);
+ std::vector<double> distB(sa.size(),12.0), distA(sb.size(),12.0);
+ for(size_t i=0;i<sa.size();++i) for(size_t j=0;j<sb.size();++j){
+  const double d=std::hypot(sb[j].x-sa[i].x,sb[j].y-sa[i].y);
+  if(d<distB[i]){distB[i]=d;nearestB[i]=(int)j;}
+  if(d<distA[j]){distA[j]=d;nearestA[j]=(int)i;}
+ }
+ std::vector<Pair> pairs; pairs.reserve(std::min(sa.size(),sb.size()));
+ for(size_t i=0;i<sa.size();++i){
+  const int j=nearestB[i];
+  if(j>=0 && nearestA[(size_t)j]==(int)i)
+   pairs.push_back({sa[i].x,sa[i].y,sb[(size_t)j].x,sb[(size_t)j].y});
+ }
  if(pairs.size()<3)return e->NewDoubleArray(0);
  double bestM[6]={1,0,0,0,1,0};std::vector<size_t> bestIn;const double tol=std::clamp((double)tolerance,0.5,8.0);
  // Deterministic RANSAC: spread triplets through the matched-star list.
