@@ -158,6 +158,8 @@ Java_org_starforge_android_NativeBridge_stackRgbPpm16Files(
         std::vector<Ppm16Stream> images(
             static_cast<std::size_t>(frameCount)
         );
+        std::vector<std::string> inputFiles;
+        inputFiles.reserve(static_cast<std::size_t>(frameCount));
 
         for (jsize i = 0; i < frameCount; ++i) {
             auto pathObject = static_cast<jstring>(
@@ -177,6 +179,7 @@ Java_org_starforge_android_NativeBridge_stackRgbPpm16Files(
             }
 
             const std::string path(pathChars);
+            inputFiles.push_back(path);
 
             env->ReleaseStringUTFChars(pathObject, pathChars);
             env->DeleteLocalRef(pathObject);
@@ -241,6 +244,65 @@ Java_org_starforge_android_NativeBridge_stackRgbPpm16Files(
         }
         const std::size_t bandBytes = rowBytes * bandRows;
         const std::size_t bandSamples = samplesPerRow * bandRows;
+
+        // Average integration is associative. Stream each source frame through
+        // one reusable band buffer and 64-bit accumulators instead of retaining
+        // two full band buffers per input. This keeps RAM nearly independent of
+        // frame count and avoids holding hundreds of file descriptors open.
+        if (method == 0) {
+            for (auto& image : images) image.file.close();
+            std::vector<unsigned char> frameBytes(bandBytes);
+            std::vector<std::uint64_t> sums(bandSamples);
+            std::vector<unsigned char> outputBytes(bandBytes);
+            std::ofstream output(outputFile, std::ios::binary | std::ios::trunc);
+            if (!output.is_open()) return makeResult16(env, "ERROR|Cannot create output file");
+            output << "P6\n" << width << " " << height << "\n65535\n";
+            for (std::size_t y = 0; y < height; y += bandRows) {
+                const std::size_t rowsThisBand = std::min(bandRows, height - y);
+                const std::size_t bytesThisBand = rowBytes * rowsThisBand;
+                const std::size_t samplesThisBand = samplesPerRow * rowsThisBand;
+                std::fill(sums.begin(), sums.begin() + samplesThisBand, 0ULL);
+                for (std::size_t frame = 0; frame < frameTotal; ++frame) {
+                    std::ifstream input(inputFiles[frame], std::ios::binary);
+                    if (!input.is_open()) {
+                        output.close(); std::remove(outputFile.c_str());
+                        return makeResult16(env, "ERROR|Cannot reopen frame " + std::to_string(frame + 1));
+                    }
+                    input.seekg(images[frame].dataOffset + static_cast<std::streamoff>(y * rowBytes));
+                    if (!input.read(reinterpret_cast<char*>(frameBytes.data()),
+                                    static_cast<std::streamsize>(bytesThisBand))) {
+                        output.close(); std::remove(outputFile.c_str());
+                        return makeResult16(env, "ERROR|Incomplete data in frame " + std::to_string(frame + 1));
+                    }
+                    for (std::size_t sample = 0; sample < samplesThisBand; ++sample) {
+                        const std::size_t offset = sample * 2;
+                        const std::uint16_t value = static_cast<std::uint16_t>(
+                            (static_cast<unsigned int>(frameBytes[offset]) << 8) |
+                            static_cast<unsigned int>(frameBytes[offset + 1]));
+                        sums[sample] += value;
+                    }
+                }
+                for (std::size_t sample = 0; sample < samplesThisBand; ++sample) {
+                    const std::uint16_t value = static_cast<std::uint16_t>(
+                        (sums[sample] + frameTotal / 2U) / frameTotal);
+                    outputBytes[sample * 2] = static_cast<unsigned char>(value >> 8);
+                    outputBytes[sample * 2 + 1] = static_cast<unsigned char>(value & 0xFF);
+                }
+                output.write(reinterpret_cast<const char*>(outputBytes.data()),
+                             static_cast<std::streamsize>(bytesThisBand));
+                if (!output) {
+                    output.close(); std::remove(outputFile.c_str());
+                    return makeResult16(env, "ERROR|Failed writing streamed average band");
+                }
+            }
+            output.close();
+            if (!output) {
+                std::remove(outputFile.c_str());
+                return makeResult16(env, "ERROR|Failed closing streamed average output");
+            }
+            return makeResult16(env, "OK|" + std::to_string(width) + "|" +
+                                std::to_string(height) + "|" + outputFile);
+        }
 
         std::vector<std::vector<unsigned char>> byteBuffers(
             static_cast<std::size_t>(frameCount),
