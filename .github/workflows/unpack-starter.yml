@@ -289,6 +289,99 @@ jobs:
           fi
 
           echo "APK berhasil dibuat: $APK"
+          echo "APK_BYTES=$(stat -c%s "$APK")"
+          echo "=== Native libraries packaged in APK ==="
+          unzip -l "$APK" | grep -E 'lib/[^ ]+\\.so
+      # 11. Buat ZIP source terbaru
+      - name: Package STARFORGE source ZIP
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          mkdir -p dist
+
+          zip -qr dist/STARFORGE-Android-Source.zip . \
+            -x ".git/*" \
+               ".gradle/*" \
+               "**/.gradle/*" \
+               "*/build/*" \
+               "**/build/*" \
+               "dist/*" \
+               "*.zip"
+
+          test -s dist/STARFORGE-Android-Source.zip
+
+          echo "Source ZIP berhasil dibuat."
+
+      # 12. Upload APK
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: STARFORGE-Android-APK
+          path: app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+          retention-days: 14
+
+      # 13. Upload ZIP source
+      - name: Upload source ZIP
+        uses: actions/upload-artifact@v4
+        with:
+          name: STARFORGE-Android-Source-ZIP
+          path: dist/STARFORGE-Android-Source.zip
+          if-no-files-found: error
+          retention-days: 14
+ || true
+          echo "=== APK native library sizes ==="
+          while IFS= read -r entry; do
+            [ -z "$entry" ] && continue
+            unzip -p "$APK" "$entry" | wc -c | awk -v name="$entry" '{print name " " $1 " bytes"}'
+          done < <(unzip -Z1 "$APK" | grep -E '^lib/(arm64-v8a|armeabi-v7a)/[^/]+\\.so
+      # 11. Buat ZIP source terbaru
+      - name: Package STARFORGE source ZIP
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          mkdir -p dist
+
+          zip -qr dist/STARFORGE-Android-Source.zip . \
+            -x ".git/*" \
+               ".gradle/*" \
+               "**/.gradle/*" \
+               "*/build/*" \
+               "**/build/*" \
+               "dist/*" \
+               "*.zip"
+
+          test -s dist/STARFORGE-Android-Source.zip
+
+          echo "Source ZIP berhasil dibuat."
+
+      # 12. Upload APK
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: STARFORGE-Android-APK
+          path: app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+          retention-days: 14
+
+      # 13. Upload ZIP source
+      - name: Upload source ZIP
+        uses: actions/upload-artifact@v4
+        with:
+          name: STARFORGE-Android-Source-ZIP
+          path: dist/STARFORGE-Android-Source.zip
+          if-no-files-found: error
+          retention-days: 14
+ || true)
+          for ABI in arm64-v8a armeabi-v7a; do
+            if ! unzip -Z1 "$APK" | grep -q "^lib/$ABI/libstarforge_native.so$"; then
+              echo "Native STARFORGE engine missing for ABI: $ABI"
+              exit 1
+            fi
+          done
+          echo "Native STARFORGE engine verified for both configured ABIs."
 
       # 11. Buat ZIP source terbaru
       - name: Package STARFORGE source ZIP
