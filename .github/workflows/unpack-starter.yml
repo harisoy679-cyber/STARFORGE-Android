@@ -1,68 +1,73 @@
 
-name: Build STARFORGE Android APK
+name: Build STARFORGE Android APK from ZIP
 
 on:
   push:
     branches:
       - main
     paths:
-      - "app/**"
-      - "*.gradle.kts"
-      - "gradle/**"
-      - "gradle.properties"
+      - "*.zip"
       - ".github/workflows/unpack-starter.yml"
   workflow_dispatch:
 
 permissions:
   contents: read
-  actions: read
 
 jobs:
   build:
     runs-on: ubuntu-latest
     env:
       ANDROID_HOME: /usr/local/lib/android/sdk
-      LIBRAW_RUN_ID: "48646006160"
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Download LibRaw arm64
-        uses: actions/download-artifact@v4
-        with:
-          name: LibRaw-arm64-v8a
-          path: /tmp/libraw-arm64
-          run-id: 48646006160
-          github-token: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Download LibRaw armv7
-        uses: actions/download-artifact@v4
-        with:
-          name: LibRaw-armeabi-v7a
-          path: /tmp/libraw-armv7
-          run-id: 48646006160
-          github-token: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Install LibRaw into native project
+      - name: Select uploaded project ZIP
+        id: archive
+        shell: bash
         run: |
-          BASE="app/src/main/cpp/third_party/libraw"
+          set -euo pipefail
+          ZIP_FILE="$(find . -maxdepth 1 -type f -name 'STARFORGE-Android-Update-*.zip' -print | sort -V | tail -n 1)"
 
-          mkdir -p "$BASE/include/libraw"
-          mkdir -p "$BASE/lib/arm64-v8a"
-          mkdir -p "$BASE/lib/armeabi-v7a"
+          if [ -z "$ZIP_FILE" ]; then
+            ZIP_FILE="$(find . -maxdepth 1 -type f -name 'STARFORGE-Android-Starter.zip' -print -quit)"
+          fi
 
-          cp /tmp/libraw-arm64/libraw/* "$BASE/include/libraw/"
-          cp /tmp/libraw-arm64/lib/.libs/libraw.a \
-            "$BASE/lib/arm64-v8a/libraw.a"
+          if [ -z "$ZIP_FILE" ]; then
+            echo "STARFORGE ZIP not found"
+            exit 1
+          fi
 
-          cp /tmp/libraw-armv7/libraw/* "$BASE/include/libraw/"
-          cp /tmp/libraw-armv7/lib/.libs/libraw.a \
-            "$BASE/lib/armeabi-v7a/libraw.a"
+          echo "zip_file=$ZIP_FILE" >> "$GITHUB_OUTPUT"
 
-          test -f "$BASE/include/libraw/libraw.h"
-          test -f "$BASE/lib/arm64-v8a/libraw.a"
-          test -f "$BASE/lib/armeabi-v7a/libraw.a"
+      - name: Extract project ZIP
+        env:
+          ZIP_FILE: ${{ steps.archive.outputs.zip_file }}
+        run: |
+          set -euo pipefail
+
+          mkdir -p "$RUNNER_TEMP/starforge"
+
+          unzip -q "$ZIP_FILE" -d "$RUNNER_TEMP/starforge"
+
+          SETTINGS_FILE="$(find "$RUNNER_TEMP/starforge" -name settings.gradle.kts -print -quit)"
+
+          if [ -z "$SETTINGS_FILE" ]; then
+            echo "Gradle project not found in ZIP"
+            exit 1
+          fi
+
+          PROJECT_DIR="$(dirname "$SETTINGS_FILE")"
+
+          rsync -a \
+            --exclude='.git/' \
+            --exclude='*.zip' \
+            "$PROJECT_DIR/" "$GITHUB_WORKSPACE/"
+
+          test -f settings.gradle.kts
+          test -f app/build.gradle.kts
+          test -f app/src/main/AndroidManifest.xml
 
       - name: Set up Java 17
         uses: actions/setup-java@v4
@@ -73,26 +78,22 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: "8.11.1"
+          gradle-version: "8.9"
 
-      - name: Configure Android SDK
+      - name: Install Android SDK
         run: |
-          echo "$ANDROID_HOME/cmdline-tools/latest/bin" >> "$GITHUB_PATH"
-          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
-          echo "$ANDROID_HOME/build-tools/35.0.0" >> "$GITHUB_PATH"
+          SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
 
-          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" \
-            --sdk_root="$ANDROID_HOME" --licenses || true
+          yes | "$SDKMANAGER" --sdk_root="$ANDROID_HOME" --licenses || true
 
-          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" \
-            --sdk_root="$ANDROID_HOME" \
+          "$SDKMANAGER" --sdk_root="$ANDROID_HOME" \
             "platforms;android-35" \
             "build-tools;35.0.0" \
             "ndk;27.2.12479018" \
             "cmake;3.22.1"
 
-      - name: Build STARFORGE APK
-        run: gradle assembleDebug --no-daemon
+      - name: Build APK
+        run: gradle assembleDebug --no-daemon --stacktrace
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
@@ -100,3 +101,4 @@ jobs:
           name: STARFORGE-Android-APK
           path: app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
+          retention-days: 14
