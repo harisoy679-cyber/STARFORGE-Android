@@ -421,17 +421,6 @@ class MainActivity : Activity() {
             return
         }
 
-        if (lightFrames.any {
-            !displayName(it).endsWith(".dng", ignoreCase = true)
-        }) {
-            Toast.makeText(
-                this,
-                "Pengujian 16-bit hanya mendukung frame DNG.",
-                Toast.LENGTH_LONG
-            ).show()
-            return
-        }
-
         val method = selectedStackingMethod
 
         if (
