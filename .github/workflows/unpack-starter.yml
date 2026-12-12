@@ -328,9 +328,7 @@ jobs:
           set -euo pipefail
 
           mkdir -p dist
-          zip -qr dist/STARFORGE-Android-Source.zip . \\
-            -x ".git/*" ".gradle/*" "**/.gradle/*" \\
-               "*/build/*" "**/build/*" "dist/*" "*.zip"
+          zip -qr dist/STARFORGE-Android-Source.zip . -x '.git/*' '.gradle/*' '*/.gradle/*' '*/build/*' 'dist/*' '*.zip'
           test -s dist/STARFORGE-Android-Source.zip
           echo "Source ZIP berhasil dibuat."
 
