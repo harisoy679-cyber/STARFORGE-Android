@@ -217,11 +217,11 @@ Java_org_starforge_android_NativeBridge_stackRgbPpm16Files(
             return makeResult16(env, "ERROR|Image row too large");
         }
 
-        // Stack image bands rather than individual scanlines. The previous
-        // one-row call kept pixelCount below the native parallel threshold on
-        // almost every phone, so the advertised multi-core path was never used.
-        // A 16-row band gives the worker threads enough work while bounding RAM.
-        constexpr std::size_t bandRows = 16;
+        // Larger bands amortize worker-thread startup/join costs. The previous
+        // 16-row bands launched a fresh worker group hundreds of times on
+        // multi-megapixel frames. 64 rows cuts that churn by 4x while keeping
+        // scratch memory bounded (roughly 3 MiB per 4K-wide frame).
+        constexpr std::size_t bandRows = 64;
         if (rowBytes > std::numeric_limits<std::size_t>::max() / bandRows) {
             return makeResult16(env, "ERROR|Image band too large");
         }
