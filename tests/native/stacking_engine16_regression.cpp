@@ -1,4 +1,6 @@
 #include "stacking_engine16.h"
+#include "calibration_math16.h"
+#include <array>
 #include <cassert>
 #include <cstdint>
 #include <iostream>
@@ -25,5 +27,15 @@ int main() {
  std::vector<std::vector<std::uint16_t>> randomFrames(count,std::vector<std::uint16_t>(pixels*3)); p.clear();
  for(auto& f:randomFrames){for(auto& v:f)v=static_cast<std::uint16_t>(dist(rng));p.push_back(f.data());}
  std::vector<std::uint16_t> randomOut(pixels*3); assert(starforge::stackRgbFrames16(p,pixels,2,randomOut.data()));
- std::cout<<"PASS: Average, Median, Sigma Clipping, outlier rejection, even median, full-range stress and invalid-input checks\n";
+ std::array<std::uint64_t,65536> hist{};
+ double flatMedian=0.0;
+ hist[10]=1; hist[20]=1; hist[30]=1;
+ assert(starforge::medianFromHistogram16(hist,3,flatMedian) && flatMedian==20.0);
+ hist.fill(0); hist[10]=1; hist[20]=1;
+ assert(starforge::medianFromHistogram16(hist,2,flatMedian) && flatMedian==15.0);
+ hist.fill(0);
+ assert(!starforge::medianFromHistogram16(hist,0,flatMedian));
+ hist[10]=1;
+ assert(!starforge::medianFromHistogram16(hist,2,flatMedian));
+ std::cout<<"PASS: Average, Median, Sigma Clipping, outlier rejection, even median, flat normalization histogram, full-range stress and invalid-input checks\n";
 }
