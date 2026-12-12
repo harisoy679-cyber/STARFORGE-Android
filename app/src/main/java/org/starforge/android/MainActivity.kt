@@ -76,38 +76,32 @@ class MainActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(bg)
         }
+
+        // Restrained header: no large decorative artwork or glowing effects.
         val header = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(16), dp(12), dp(16), dp(9))
+            setPadding(dp(18), dp(12), dp(18), dp(10))
         }
-        val logo = ImageView(this).apply {
-            setImageResource(R.drawable.starforge_logo)
-            contentDescription = "STARFORGE galaxy logo"
-            scaleType = ImageView.ScaleType.FIT_CENTER
-        }
-        header.addView(logo, LinearLayout.LayoutParams(dp(48), dp(48)).apply {
-            marginEnd = dp(11)
-        })
         val brand = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        brand.addView(label("STARFORGE", 22f, white, true))
-        brand.addView(label("ASTROPHOTOGRAPHY STACKING", 9f, muted, true), margin(0, 2, 0, 0))
+        brand.addView(label("STARFORGE", 20f, white, true))
+        brand.addView(label("ASTROPHOTOGRAPHY STACKING", 9f, muted, false), margin(0, 2, 0, 0))
         header.addView(brand, LinearLayout.LayoutParams(0, -2, 1f))
-        header.addView(label("16-BIT  •  NATIVE", 9f, accent, true).apply {
-            setPadding(dp(9), dp(6), dp(9), dp(6))
-            background = rounded(Color.rgb(35, 38, 46), 18)
+        header.addView(label("16-BIT", 10f, accent, true).apply {
+            setPadding(dp(10), dp(6), dp(10), dp(6))
+            background = rounded(Color.rgb(35, 38, 46), 8)
         })
         root.addView(header)
 
         val pages = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(12), dp(3), dp(12), dp(6))
+            setPadding(dp(16), dp(4), dp(16), dp(8))
         }
         val pageViews = mutableListOf<ScrollView>()
-        fun page(): Pair<ScrollView, LinearLayout> {
+        fun page(): LinearLayout {
             val body = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
-                setPadding(0, dp(4), 0, dp(12))
+                setPadding(0, dp(6), 0, dp(14))
             }
             val scroll = ScrollView(this).apply {
                 isFillViewport = true
@@ -116,75 +110,57 @@ class MainActivity : Activity() {
             }
             pageViews.add(scroll)
             pages.addView(scroll, LinearLayout.LayoutParams(-1, -1))
-            return scroll to body
+            return body
         }
 
-        // HOME / SESSION OVERVIEW
-        val (_, home) = page()
-        val hero = card().apply {
-            setPadding(dp(15), dp(14), dp(15), dp(14))
-            background = rounded(panel, 16)
-        }
-        hero.addView(label("ASTROPHOTOGRAPHY  /  STACKING SESSION", 9f, accent, true))
-        hero.addView(label("Turn frames into\na deeper sky.", 28f, white, true), margin(0, 8, 0, 6))
-        hero.addView(label("A focused workspace for RAW lights, calibration and high-bit-depth integration.", 11f, muted, false))
-        totalCount = label("0 FRAMES LOADED", 11f, white, true)
-        hero.addView(totalCount, margin(0, 12, 0, 0))
-        home.addView(hero, margin(0, 0, 0, 10))
+        // 0 — HOME
+        val home = page()
+        home.addView(label("Astrophotography workspace", 21f, white, true))
+        home.addView(label("Manage your frames and build a clean, high-quality integration.", 12f, muted, false), margin(0, 5, 0, 16))
+        val session = card()
+        session.addView(label("CURRENT SESSION", 10f, accent, true))
+        totalCount = label("0 images loaded", 25f, white, true)
+        session.addView(totalCount, margin(0, 7, 0, 3))
+        session.addView(label("LIGHT, DARK, FLAT and BIAS frames", 11f, muted, false))
+        home.addView(session, margin(0, 0, 0, 12))
 
         home.addView(sectionTitle("WORKSPACE"))
-        val quick = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        val frameQuick = card().apply {
-            addView(label("01  /  FRAMES", 9f, accent, true))
-            addView(label("LIGHT + CALIBRATION", 12f, white, true), margin(0, 7, 0, 0))
-            addView(label("Manage source files", 10f, muted, false), margin(0, 3, 0, 0))
+        val framesAction = actionButton("FRAME LIBRARY     ›", Color.rgb(35, 38, 46)).apply {
+            gravity = Gravity.CENTER_VERTICAL
             setOnClickListener { showPage(1, pageViews) }
         }
-        val processQuick = card().apply {
-            addView(label("02  /  PROCESSING", 9f, accent, true))
-            addView(label("16-BIT STACK", 12f, white, true), margin(0, 7, 0, 0))
-            addView(label("Register and integrate", 10f, muted, false), margin(0, 3, 0, 0))
+        val studioAction = actionButton("PROCESSING STUDIO     ›", Color.rgb(35, 38, 46)).apply {
+            gravity = Gravity.CENTER_VERTICAL
             setOnClickListener { showPage(2, pageViews) }
         }
-        quick.addView(frameQuick, LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = dp(6) })
-        quick.addView(processQuick, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(6) })
-        home.addView(quick, margin(0, 0, 0, 15))
+        val liveAction = actionButton("LIVE STACKING     ›", Color.rgb(35, 38, 46)).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            setOnClickListener { showPage(3, pageViews) }
+        }
+        home.addView(framesAction, margin(0, 0, 0, 8))
+        home.addView(studioAction, margin(0, 0, 0, 8))
+        home.addView(liveAction, margin(0, 0, 0, 16))
         home.addView(sectionTitle("ENGINE STATUS"))
         val statusCard = card()
         engineStatus = label("Checking native core…", 13f, white, true)
         statusCard.addView(engineStatus)
-        statusCard.addView(label("RAW conversion  •  Calibration  •  Star registration  •  16-bit integration", 11f, muted, false), margin(0, 7, 0, 0))
+        statusCard.addView(label("RAW conversion · Calibration · Star registration · 16-bit integration", 11f, muted, false), margin(0, 6, 0, 0))
         home.addView(statusCard)
 
-        // FRAMES
-        val (_, framePage) = page()
-        framePage.addView(actionButton("←  BACK TO OVERVIEW", Color.rgb(45, 48, 57)).apply {
-            setOnClickListener { showPage(0, pageViews) }
-        }, margin(0, 0, 0, 12))
-        framePage.addView(label("Frame library", 24f, white, true))
-        framePage.addView(label("Keep each frame class in its own compact tray. Lists are capped in height; add or remove batches without a long page.", 11f, muted, false), margin(0, 5, 0, 13))
-        val grid = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        FrameType.values().forEachIndexed { index, type ->
-            if (index % 2 == 0) grid.addView(LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL })
-            val row = grid.getChildAt(grid.childCount - 1) as LinearLayout
-            val lp = LinearLayout.LayoutParams(0, -2, 1f).apply {
-                if (index % 2 == 0) marginEnd = dp(5) else marginStart = dp(5)
-                bottomMargin = dp(10)
-            }
-            row.addView(createFrameCard(type), lp)
+        // 1 — FRAME LIBRARY
+        val framePage = page()
+        framePage.addView(label("Frame library", 21f, white, true))
+        framePage.addView(label("Import source exposures and optional calibration frames.", 12f, muted, false), margin(0, 5, 0, 14))
+        FrameType.values().forEach { type ->
+            framePage.addView(createFrameCard(type), margin(0, 0, 0, 9))
         }
-        framePage.addView(grid)
 
-        // PROCESSING
-        val (_, processPage) = page()
-        processPage.addView(actionButton("←  BACK TO OVERVIEW", Color.rgb(45, 48, 57)).apply {
-            setOnClickListener { showPage(0, pageViews) }
-        }, margin(0, 0, 0, 12))
-        processPage.addView(label("Processing studio", 24f, white, true))
-        processPage.addView(label("Configure integration, then run the native 16-bit pipeline.", 11f, muted, false), margin(0, 5, 0, 13))
+        // 2 — PROCESSING STUDIO
+        val processPage = page()
+        processPage.addView(label("Processing studio", 21f, white, true))
+        processPage.addView(label("Configure the integration pipeline.", 12f, muted, false), margin(0, 5, 0, 14))
         val profile = card()
-        profile.addView(label("INTEGRATION METHOD", 10f, accent, true))
-        profile.addView(label("Choose how outliers and signal samples are combined.", 11f, muted, false), margin(0, 5, 0, 9))
+        profile.addView(label("STACK METHOD", 10f, accent, true))
         val methods = listOf("Average", "Median", "Sigma Clipping", "Kappa-Sigma Clipping", "Median Kappa-Sigma")
         stackingMethodSpinner = Spinner(this).apply {
             adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_item, methods).also {
@@ -206,17 +182,49 @@ class MainActivity : Activity() {
                 }
             }
         }
-        profile.addView(stackingMethodSpinner)
-        profile.addView(label("CALIBRATION", 10f, accent, true), margin(0, 15, 0, 0))
-        profile.addView(label("Calibration is optional: stack LIGHT frames on their own. Add DARK or BIAS when available. FLAT correction requires matching BIAS frames.", 11f, muted, false), margin(0, 5, 0, 0))
+        profile.addView(stackingMethodSpinner, margin(0, 7, 0, 0))
+        profile.addView(label("CALIBRATION FRAMES", 10f, accent, true), margin(0, 14, 0, 5))
+        profile.addView(label("DARK  ·  FLAT  ·  BIAS\nOptional; add matching frames in Frame Library.", 11f, muted, false))
         processPage.addView(profile, margin(0, 0, 0, 12))
 
+        val engineCard = card()
+        engineCard.addView(label("NATIVE 16-BIT ENGINE", 10f, accent, true))
+        engineCard.addView(label("Star registration, calibration and pixel integration", 12f, white, true), margin(0, 5, 0, 0))
+        inspectionStatus = label("Ready. Add at least two LIGHT frames.", 11f, muted, false)
+        engineCard.addView(inspectionStatus, margin(0, 7, 0, 0))
+        process16Button = actionButton("START 16-BIT STACKING", accent)
+        process16Button.setTextColor(Color.rgb(12, 14, 19))
+        process16Button.setOnClickListener { start16BitStacking() }
+        engineCard.addView(process16Button, margin(0, 13, 0, 0))
+        processButton = actionButton("LEGACY DNG STACK", Color.rgb(45, 48, 57))
+        processButton.setOnClickListener { startStacking() }
+        engineCard.addView(processButton, margin(0, 7, 0, 0))
+        processPage.addView(engineCard)
+
+        // 3 — LIVE STACKING (separate destination, not embedded in processing).
+        val livePage = page()
+        livePage.addView(label("Live stacking", 21f, white, true))
+        livePage.addView(label("Progressive integration preview from the imported LIGHT sequence.", 12f, muted, false), margin(0, 5, 0, 14))
+        val liveCard = card()
+        liveCard.addView(label("SESSION STATUS", 10f, accent, true))
+        val liveStatus = label("Ready · waiting for LIGHT frames", 13f, white, true)
+        liveCard.addView(liveStatus, margin(0, 7, 0, 0))
+        liveCard.addView(label("The preview updates as frames are registered and integrated. At least two LIGHT frames are required.", 11f, muted, false), margin(0, 7, 0, 0))
+        val liveButton = actionButton("START LIVE STACKING", accent)
+        liveButton.setTextColor(Color.rgb(12, 14, 19))
+        liveButton.setOnClickListener { startLiveStacking(liveButton, liveStatus) }
+        liveCard.addView(liveButton, margin(0, 14, 0, 0))
+        livePage.addView(liveCard)
+
+        // 4 — SETTINGS & DIAGNOSTICS
+        val settingsPage = page()
+        settingsPage.addView(label("Settings", 21f, white, true))
+        settingsPage.addView(label("Output destination and file diagnostics.", 12f, muted, false), margin(0, 5, 0, 14))
         val outputCard = card()
-        outputCard.addView(label("OUTPUT DESTINATION", 10f, accent, true))
-        outputCard.addView(label("Pilih folder tujuan ekspor. STARFORGE akan menyimpan FITS/TIFF langsung ke folder ini.", 11f, muted, false), margin(0, 5, 0, 0))
-        outputFolderStatus = label("Folder default: Pictures/STARFORGE", 12f, white, true)
-        outputCard.addView(outputFolderStatus, margin(0, 9, 0, 0))
-        outputCard.addView(actionButton("CHOOSE OUTPUT FOLDER", Color.rgb(55, 58, 68)).apply {
+        outputCard.addView(label("OUTPUT FOLDER", 10f, accent, true))
+        outputFolderStatus = label("Default: Pictures/STARFORGE", 12f, white, true)
+        outputCard.addView(outputFolderStatus, margin(0, 7, 0, 0))
+        outputCard.addView(actionButton("CHOOSE OUTPUT FOLDER", Color.rgb(45, 48, 57)).apply {
             setOnClickListener { chooseOutputFolder() }
         }, margin(0, 10, 0, 0))
         outputCard.addView(actionButton("USE DEFAULT PICTURES FOLDER", Color.rgb(45, 48, 57)).apply {
@@ -226,80 +234,50 @@ class MainActivity : Activity() {
                 Toast.makeText(this@MainActivity, "Output kembali ke Pictures/STARFORGE", Toast.LENGTH_LONG).show()
             }
         }, margin(0, 7, 0, 0))
-        processPage.addView(outputCard, margin(0, 0, 0, 12))
-        val engineCard = card()
-        engineCard.addView(label("NATIVE 16-BIT ENGINE", 10f, accent, true))
-        engineCard.addView(label("Registration + calibration + pixel integration", 13f, white, true), margin(0, 6, 0, 0))
-        inspectionStatus = label("Ready. Add at least two LIGHT frames.", 11f, muted, false)
-        engineCard.addView(inspectionStatus, margin(0, 6, 0, 0))
-        process16Button = actionButton("START 16-BIT INTEGRATION  →", Color.rgb(160, 166, 184))
-        process16Button.setOnClickListener { start16BitStacking() }
-        engineCard.addView(process16Button, margin(0, 15, 0, 0))
-        processButton = actionButton("LEGACY DNG STACK", Color.rgb(55, 58, 68))
-        processButton.setOnClickListener { startStacking() }
-        engineCard.addView(processButton, margin(0, 8, 0, 0))
-        processPage.addView(engineCard, margin(0, 0, 0, 12))
+        settingsPage.addView(outputCard, margin(0, 0, 0, 12))
 
-        // LIVE STACKING — progressive preview from the imported LIGHT sequence.
-        val liveCard = card()
-        liveCard.addView(label("LIVE STACKING", 10f, accent, true))
-        liveCard.addView(label("Progressive sky preview", 16f, white, true), margin(0, 6, 0, 0))
-        liveCard.addView(
-            label("STARFORGE menyelaraskan frame LIGHT, lalu memperbarui preview secara bertahap saat jumlah frame yang digabung bertambah. Gunakan minimal dua frame.", 11f, muted, false),
-            margin(0, 5, 0, 0)
-        )
-        val liveStatus = label("Ready • menunggu frame LIGHT", 11f, muted, true)
-        liveCard.addView(liveStatus, margin(0, 10, 0, 0))
-        val liveButton = actionButton("START PROGRESSIVE STACKING", accent)
-        liveButton.setOnClickListener { startLiveStacking(liveButton, liveStatus) }
-        liveCard.addView(liveButton, margin(0, 12, 0, 0))
-        processPage.addView(liveCard)
-
-        // TOOLS / DIAGNOSTICS
-        val (_, toolsPage) = page()
-        toolsPage.addView(label("Diagnostics", 24f, white, true))
-        toolsPage.addView(label("File validation and RAW decoder tools. These are separated from the main stacking workflow.", 11f, muted, false), margin(0, 5, 0, 13))
         val inspector = card()
+        inspector.addView(label("FILE DIAGNOSTICS", 10f, accent, true))
         inspectionResults = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        val inspectButton = actionButton("VALIDATE ALL IMPORTED FILES", Color.rgb(55, 58, 68))
-        inspectButton.setOnClickListener { inspectAllFrames() }
-        inspector.addView(inspectButton)
-        val decodeButton = actionButton("DECODE FIRST DNG", Color.rgb(55, 58, 68))
-        decodeButton.setOnClickListener { decodeFirstDng() }
-        inspector.addView(decodeButton, margin(0, 7, 0, 0))
-        val demosaicButton = actionButton("DEVELOP FIRST DNG TO RGB", Color.rgb(55, 58, 68))
-        demosaicButton.setOnClickListener { demosaicFirstDng() }
-        inspector.addView(demosaicButton, margin(0, 7, 0, 0))
-        inspector.addView(inspectionResults, margin(0, 12, 0, 0))
-        toolsPage.addView(inspector)
+        inspector.addView(actionButton("VALIDATE IMPORTED FILES", Color.rgb(45, 48, 57)).apply {
+            setOnClickListener { inspectAllFrames() }
+        }, margin(0, 8, 0, 0))
+        inspector.addView(actionButton("DECODE FIRST DNG", Color.rgb(45, 48, 57)).apply {
+            setOnClickListener { decodeFirstDng() }
+        }, margin(0, 7, 0, 0))
+        inspector.addView(actionButton("DEVELOP FIRST DNG TO RGB", Color.rgb(45, 48, 57)).apply {
+            setOnClickListener { demosaicFirstDng() }
+        }, margin(0, 7, 0, 0))
+        inspector.addView(inspectionResults, margin(0, 10, 0, 0))
+        settingsPage.addView(inspector)
 
         root.addView(pages, LinearLayout.LayoutParams(-1, 0, 1f))
         val nav = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
-            setPadding(dp(6), dp(5), dp(6), dp(6))
+            setPadding(dp(8), dp(6), dp(8), dp(6))
             setBackgroundColor(Color.rgb(15, 17, 22))
         }
-        val navLabels = listOf("Overview", "Frames", "Process", "Tools")
+        val navLabels = listOf("Home", "Frames", "Studio", "Live", "Settings")
         navLabels.forEachIndexed { index, name ->
             val item = TextView(this).apply {
                 text = name
-                textSize = 11f
+                textSize = 10f
                 gravity = Gravity.CENTER
                 setTextColor(if (index == 0) white else muted)
-                setPadding(dp(4), dp(13), dp(4), dp(13))
-                background = if (index == 0) rounded(Color.rgb(55, 58, 70), 12) else rounded(Color.TRANSPARENT, 12)
+                setPadding(dp(3), dp(12), dp(3), dp(12))
+                background = rounded(if (index == 0) Color.rgb(48, 51, 61) else Color.TRANSPARENT, 9)
                 setOnClickListener {
                     showPage(index, pageViews)
                     for (i in navLabels.indices) {
                         val child = nav.getChildAt(i) as TextView
                         child.setTextColor(if (i == index) white else muted)
-                        child.background = rounded(if (i == index) Color.rgb(55, 58, 70) else Color.TRANSPARENT, 12)
+                        child.background = rounded(if (i == index) Color.rgb(48, 51, 61) else Color.TRANSPARENT, 9)
                     }
                 }
             }
             nav.addView(item, LinearLayout.LayoutParams(0, -2, 1f).apply {
-                setMargins(dp(3), 0, dp(3), 0)
+                setMargins(dp(2), 0, dp(2), 0)
             })
         }
         root.addView(nav)
