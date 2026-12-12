@@ -18,12 +18,20 @@ inline bool warpRgbPpm16File(const std::string& inputPath,const std::string& out
  std::ifstream in(inputPath,std::ios::binary);if(!in)return false;
  auto token=[&](std::string& v)->bool{v.clear();char c;
   while(in.get(c)){if(c=='#'){in.ignore(std::numeric_limits<std::streamsize>::max(),'\n');continue;}
-   if(c==' '||c=='\n'||c=='\r'||c=='\t')continue;v.push_back(c);break;}
+   if(c==' '||c=='\n'||c=='\r'||c=='\t') continue;
+    v.push_back(c);
+    break;
+   }
   while(in.get(c)){if(c==' '||c=='\n'||c=='\r'||c=='\t'){if(c=='\r'&&in.peek()=='\n')in.get();return true;}v.push_back(c);}
   return !v.empty();};
  std::string v;long width=0,height=0;
- try{if(!token(v)||v!="P6"||!token(v))return false;width=std::stol(v);
-  if(!token(v))return false;height=std::stol(v);if(!token(v)||v!="65535")return false;}catch(...){return false;}
+ try {
+   if (!token(v) || v != "P6" || !token(v)) return false;
+   width = std::stol(v);
+   if (!token(v)) return false;
+   height = std::stol(v);
+   if (!token(v) || v != "65535") return false;
+  } catch (...) { return false; }
  if(width<2||height<2||width>100000||height>100000)return false;
  const std::streamoff offset=static_cast<std::streamoff>(in.tellg());if(offset<0)return false;
  const std::size_t rowBytes=static_cast<std::size_t>(width)*6U;
@@ -71,7 +79,8 @@ inline bool warpRgbPpm16File(const std::string& inputPath,const std::string& out
   if(workers<=1||rows<8)render(0,rows);else{
    std::vector<std::thread> pool;int chunk=(rows+static_cast<int>(workers)-1)/static_cast<int>(workers);
    for(std::size_t w=0;w<workers;++w){int begin=static_cast<int>(w)*chunk,end=std::min(rows,begin+chunk);
-    if(begin>=end)break;pool.emplace_back(render,begin,end);}
+    if (begin >= end) break;
+    pool.emplace_back(render, begin, end);}
    for(auto& th:pool)th.join();}
   out.write(reinterpret_cast<const char*>(band.data()),static_cast<std::streamsize>(static_cast<std::size_t>(rows)*static_cast<std::size_t>(outputWidth)*6U));
   if(!out)return fail();
