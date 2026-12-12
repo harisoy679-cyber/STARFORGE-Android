@@ -294,12 +294,23 @@ object Starforge16StackingWorkflow {
                 gradientCorrected.delete()
                 output
             }
+            // OpenCV adds a second, independent full-resolution enhancement stage:
+            // edge-preserving noise reduction + 16-bit local luminance contrast.
+            val enhanced = File(output.parentFile, output.nameWithoutExtension + "_enhanced.ppm")
+            val finalSource = try {
+                onProgress("OpenCV: denoise dan detail nebula 16-bit")
+                if (OpenCvAstroEnhancement.process(exportSource, enhanced, 0.18, 0.35))
+                    enhanced else exportSource
+            } catch (_: Throwable) {
+                enhanced.delete()
+                exportSource
+            }
             val fits = File(output.parentFile, output.nameWithoutExtension + ".fits")
             val tiff = File(output.parentFile, output.nameWithoutExtension + ".tif")
             try {
                 onProgress("Mengekspor hasil FITS dan TIFF")
-                StarforgeExport16.exportFits(exportSource, fits)
-                StarforgeExport16.exportTiff(exportSource, tiff)
+                StarforgeExport16.exportFits(finalSource, fits)
+                StarforgeExport16.exportTiff(finalSource, tiff)
             } catch (exportError: Exception) {
                 fits.delete(); tiff.delete()
                 return "ERROR|Stack berhasil tetapi ekspor FITS/TIFF gagal: " +
@@ -307,7 +318,7 @@ object Starforge16StackingWorkflow {
             }
             result + "|REGISTERED|" + registrationReports.joinToString(",") +
                 "|CROP:" + crop.width + "x" + crop.height +
-                "|BACKGROUND:" + (exportSource == gradientCorrected) + "|FITS:" + fits.absolutePath + "|TIFF:" + tiff.absolutePath
+                "|BACKGROUND:" + (exportSource == gradientCorrected) + "|OPENCV:" + (finalSource == enhanced) + "|FITS:" + fits.absolutePath + "|TIFF:" + tiff.absolutePath
         } catch (error: UnsatisfiedLinkError) {
             "ERROR|Native RGB calibration engine tidak tersedia"
         } catch (error: Exception) {
