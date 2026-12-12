@@ -107,24 +107,44 @@ Java_org_starforge_android_DssNativeBridge_registerAffine(JNIEnv* e,jobject,jstr
  // median of every nearest-neighbour displacement. In a dense star field,
  // unrelated neighbours create many plausible but incorrect offsets; the
  // dominant displacement cluster is much more likely to represent the sky.
- constexpr double coarseRadius=96.0;
- constexpr double voteCell=6.0;
+ constexpr double coarseRadius=120.0;
+ constexpr double voteCell=4.0;
+ constexpr int candidatesPerStar=8;
  std::vector<std::array<double,2>> offsets;
- offsets.reserve(sa.size());
+ offsets.reserve(sa.size()*candidatesPerStar);
  std::unordered_map<std::uint64_t,std::vector<std::size_t>> votes;
  auto voteKey=[](int x,int y)->std::uint64_t {
   return (static_cast<std::uint64_t>(static_cast<std::uint32_t>(x))<<32) |
          static_cast<std::uint32_t>(y);
  };
+ // Keep several nearby candidates per reference star. A single nearest
+ // neighbour is often the wrong star in dense Milky-Way fields.
  for(const auto& aStar:sa){
-  const int match=nearest(sb,gridB,aStar.x,aStar.y,coarseRadius);
-  if(match<0) continue;
-  const auto& bStar=sb[static_cast<size_t>(match)];
-  const double dx=bStar.x-aStar.x,dy=bStar.y-aStar.y;
-  const std::size_t index=offsets.size();
-  offsets.push_back({dx,dy});
-  votes[voteKey(static_cast<int>(std::floor(dx/voteCell)),
-                static_cast<int>(std::floor(dy/voteCell)))].push_back(index);
+  const int minX=cellCoord(aStar.x-coarseRadius),maxX=cellCoord(aStar.x+coarseRadius);
+  const int minY=cellCoord(aStar.y-coarseRadius),maxY=cellCoord(aStar.y+coarseRadius);
+  std::vector<std::pair<double,std::size_t>> local;
+  for(int gy=minY;gy<=maxY;++gy)for(int gx=minX;gx<=maxX;++gx){
+   const auto found=gridB.find(cellKey(gx,gy));if(found==gridB.end())continue;
+   for(const std::size_t index:found->second){
+    const double dx=sb[index].x-aStar.x,dy=sb[index].y-aStar.y;
+    const double d2=dx*dx+dy*dy;
+    if(d2<=coarseRadius*coarseRadius)local.push_back({d2,index});
+   }
+  }
+  if(local.empty())continue;
+  const std::size_t keep=std::min<std::size_t>(candidatesPerStar,local.size());
+  if(local.size()>keep){
+   std::partial_sort(local.begin(),local.begin()+keep,local.end(),
+    [](const auto& x,const auto& y){return x.first<y.first;});
+  }
+  for(std::size_t k=0;k<keep;++k){
+   const auto& bStar=sb[local[k].second];
+   const double dx=bStar.x-aStar.x,dy=bStar.y-aStar.y;
+   const std::size_t index=offsets.size();
+   offsets.push_back({dx,dy});
+   votes[voteKey(static_cast<int>(std::floor(dx/voteCell)),
+                 static_cast<int>(std::floor(dy/voteCell)))].push_back(index);
+  }
  }
  if(offsets.size()<3)return e->NewDoubleArray(0);
  std::size_t bestVote=0;
@@ -133,19 +153,18 @@ Java_org_starforge_android_DssNativeBridge_registerAffine(JNIEnv* e,jobject,jstr
   const int cx=static_cast<int>(static_cast<std::uint32_t>(entry.first>>32));
   const int cy=static_cast<int>(static_cast<std::uint32_t>(entry.first));
   std::size_t support=0;
-  for(int oy=-1;oy<=1;++oy) for(int ox=-1;ox<=1;++ox){
+  for(int oy=-1;oy<=1;++oy)for(int ox=-1;ox<=1;++ox){
    const auto found=votes.find(voteKey(cx+ox,cy+oy));
-   if(found!=votes.end()) support+=found->second.size();
+   if(found!=votes.end())support+=found->second.size();
   }
   if(support>bestVote){bestVote=support;bestCellX=cx;bestCellY=cy;}
  }
  std::vector<double> offsetX,offsetY;
- for(int oy=-1;oy<=1;++oy) for(int ox=-1;ox<=1;++ox){
+ for(int oy=-1;oy<=1;++oy)for(int ox=-1;ox<=1;++ox){
   const auto found=votes.find(voteKey(bestCellX+ox,bestCellY+oy));
   if(found==votes.end())continue;
   for(const std::size_t index:found->second){
-   offsetX.push_back(offsets[index][0]);
-   offsetY.push_back(offsets[index][1]);
+   offsetX.push_back(offsets[index][0]);offsetY.push_back(offsets[index][1]);
   }
  }
  if(offsetX.size()<3)return e->NewDoubleArray(0);
@@ -153,9 +172,9 @@ Java_org_starforge_android_DssNativeBridge_registerAffine(JNIEnv* e,jobject,jstr
  // Reciprocal nearest neighbours reject ambiguous/crowded-field matches.
  std::vector<int> nearestB(sa.size(),-1),nearestA(sb.size(),-1);
  for(size_t i=0;i<sa.size();++i)
-  nearestB[i]=nearest(sb,gridB,sa[i].x+shiftX,sa[i].y+shiftY,12.0);
+  nearestB[i]=nearest(sb,gridB,sa[i].x+shiftX,sa[i].y+shiftY,18.0);
  for(size_t j=0;j<sb.size();++j)
-  nearestA[j]=nearest(sa,gridA,sb[j].x-shiftX,sb[j].y-shiftY,12.0);
+  nearestA[j]=nearest(sa,gridA,sb[j].x-shiftX,sb[j].y-shiftY,18.0);
  std::vector<Pair> pairs;pairs.reserve(std::min(sa.size(),sb.size()));
  for(size_t i=0;i<sa.size();++i){
   const int j=nearestB[i];
@@ -164,11 +183,27 @@ Java_org_starforge_android_DssNativeBridge_registerAffine(JNIEnv* e,jobject,jstr
  }
  if(pairs.size()<3)return e->NewDoubleArray(0);
  double bestM[6]={1,0,0,0,1,0};std::vector<size_t> bestIn;const double tol=std::clamp((double)tolerance,0.5,8.0);
- // Deterministic RANSAC: spread triplets through the matched-star list.
- const size_t n=pairs.size();for(size_t k=0;k<std::min<size_t>(500,n*n);k++){
-  size_t i=(k*17+1)%n,j=(k*31+n/3)%n,l=(k*47+2*n/3)%n;if(i==j||i==l||j==l)continue;
-  std::vector<size_t> seed{i,j,l};double m[6];if(!starforge::registration::fitAffine(pairs,seed,m))continue;std::vector<size_t> in;
-  for(size_t z=0;z<n;z++){auto&q=pairs[z];double x=m[0]*q.x+m[1]*q.y+m[2],y=m[3]*q.x+m[4]*q.y+m[5];if(std::hypot(x-q.u,y-q.v)<=tol)in.push_back(z);}
+ // Deterministic pseudo-random RANSAC samples. The previous arithmetic
+ // sequence repeatedly selected correlated triplets and could miss the
+ // correct affine model when only a small fraction of candidate pairs matched.
+ const size_t n=pairs.size();
+ std::uint64_t rng=0x9e3779b97f4a7c15ULL ^ static_cast<std::uint64_t>(n);
+ auto nextIndex=[&]()->size_t{
+  rng^=rng>>12;rng^=rng<<25;rng^=rng>>27;
+  return static_cast<size_t>((rng*2685821657736338717ULL)%n);
+ };
+ const size_t iterations=std::min<size_t>(3000,std::max<size_t>(800,n*3));
+ for(size_t k=0;k<iterations;k++){
+  const size_t i=nextIndex(),j=nextIndex(),l=nextIndex();
+  if(i==j||i==l||j==l)continue;
+  std::vector<size_t> seed{i,j,l};double m[6];
+  if(!starforge::registration::fitAffine(pairs,seed,m))continue;
+  std::vector<size_t> in;in.reserve(n);
+  for(size_t z=0;z<n;z++){
+   const auto&q=pairs[z];
+   const double x=m[0]*q.x+m[1]*q.y+m[2],y=m[3]*q.x+m[4]*q.y+m[5];
+   if(std::hypot(x-q.u,y-q.v)<=tol)in.push_back(z);
+  }
   if(in.size()>bestIn.size()){bestIn.swap(in);std::copy(m,m+6,bestM);}
  }
  if(bestIn.size()>=3)starforge::registration::fitAffine(pairs,bestIn,bestM);
