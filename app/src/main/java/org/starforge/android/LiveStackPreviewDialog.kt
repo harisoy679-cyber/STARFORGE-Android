@@ -80,21 +80,21 @@ object LiveStackPreviewDialog {
     }
 
     fun update(activity: Activity, file: File, count: Int, total: Int) {
-        loader.execute {
-            val bitmap = Ppm16PreviewLoader.load(file) ?: return@execute
-            activity.runOnUiThread {
-                val target = image
-                val active = dialog
-                if (activity.isFinishing || activity.isDestroyed || active?.isShowing != true || target == null) {
-                    bitmap.recycle()
-                    return@runOnUiThread
-                }
-                val old = currentBitmap
-                currentBitmap = bitmap
-                target.setImageBitmap(bitmap)
-                status?.text = "Preview updated • $count / $total aligned LIGHT frames"
-                if (old != null && old !== bitmap && !old.isRecycled) old.recycle()
+        // Decode while the temporary preview file is still guaranteed to exist:
+        // the workflow replaces/deletes it as the next integration milestone starts.
+        val bitmap = Ppm16PreviewLoader.load(file) ?: return
+        activity.runOnUiThread {
+            val target = image
+            val active = dialog
+            if (activity.isFinishing || activity.isDestroyed || active?.isShowing != true || target == null) {
+                bitmap.recycle()
+                return@runOnUiThread
             }
+            val old = currentBitmap
+            currentBitmap = bitmap
+            target.setImageBitmap(bitmap)
+            status?.text = "Preview updated • $count / $total aligned LIGHT frames"
+            if (old != null && old !== bitmap && !old.isRecycled) old.recycle()
         }
     }
 
