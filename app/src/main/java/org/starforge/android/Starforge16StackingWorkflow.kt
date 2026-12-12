@@ -183,23 +183,41 @@ object Starforge16StackingWorkflow {
             }
             val transforms = mutableListOf(doubleArrayOf(1.0, 0.0, 0.0, 0.0, 1.0, 0.0))
             val registrationReports = mutableListOf<String>()
+            val registeredLights = mutableListOf<File>()
+            registeredLights.add(calibratedLights.first())
+            registrationReports.add("F1:REFERENCE")
             for (index in 1 until grayFiles.size) {
-                val fit = DssNativeBridge.registerAffine(grayFiles.first().absolutePath, grayFiles[index].absolutePath,
-                    1200.0, 2500, 2.5)
-                if (fit.size < 8) return "ERROR|Registrasi bintang frame " + (index + 1) + " gagal: bintang tidak cukup cocok"
+                val fit = DssNativeBridge.registerAffine(
+                    grayFiles.first().absolutePath, grayFiles[index].absolutePath,
+                    1200.0, 4000, 3.0
+                )
+                if (fit.size < 8) {
+                    registrationReports.add("F" + (index + 1) + ":REJECTED_NO_MATCH")
+                    continue
+                }
                 val inliers = fit[6].toInt()
                 val matches = fit[7].toInt()
                 val ratio = if (matches > 0) inliers.toDouble() / matches else 0.0
                 val scaleX = kotlin.math.hypot(fit[0], fit[3])
                 val scaleY = kotlin.math.hypot(fit[1], fit[4])
                 val determinant = fit[0] * fit[4] - fit[1] * fit[3]
-                if (inliers < 8 || ratio < 0.30 || determinant <= 0.0 ||
-                    scaleX !in 0.80..1.20 || scaleY !in 0.80..1.20) {
-                    return "ERROR|Registrasi frame " + (index + 1) + " tidak meyakinkan (inlier " + inliers + "/" + matches + "). Periksa frame dan fokus."
+                val valid = inliers >= 8 && ratio >= 0.28 && determinant > 0.0 &&
+                    scaleX in 0.80..1.20 && scaleY in 0.80..1.20 &&
+                    fit.take(6).all { it.isFinite() }
+                if (!valid) {
+                    registrationReports.add("F" + (index + 1) + ":REJECTED_" + inliers + "of" + matches)
+                    continue
                 }
-                transforms.add(doubleArrayOf(fit[0], fit[1], fit[2] * registrationScale,
-                    fit[3], fit[4], fit[5] * registrationScale))
-                registrationReports.add("F" + (index + 1) + ":" + inliers + "/" + matches)
+                transforms.add(doubleArrayOf(
+                    fit[0], fit[1], fit[2] * registrationScale,
+                    fit[3], fit[4], fit[5] * registrationScale
+                ))
+                registeredLights.add(calibratedLights[index])
+                registrationReports.add("F" + (index + 1) + ":KEEP_" + inliers + "of" + matches)
+            }
+            if (registeredLights.size < 2) {
+                return "ERROR|Frame yang lolos registrasi kurang dari dua. Laporan: " +
+                    registrationReports.joinToString(",")
             }
 
             val dimensions = readPpmDimensions(calibratedLights.first())
@@ -208,7 +226,7 @@ object Starforge16StackingWorkflow {
             val alignedLights = mutableListOf<File>()
             val fullFrameCrop = crop.left == 0 && crop.top == 0 &&
                 crop.width == dimensions.first && crop.height == dimensions.second
-            for ((index, light) in calibratedLights.withIndex()) {
+            for ((index, light) in registeredLights.withIndex()) {
                 val t = transforms[index]
                 val identity = kotlin.math.abs(t[0] - 1.0) < 1e-9 &&
                     kotlin.math.abs(t[1]) < 1e-9 && kotlin.math.abs(t[2]) < 1e-9 &&
