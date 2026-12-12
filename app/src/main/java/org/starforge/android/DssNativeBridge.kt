@@ -20,4 +20,8 @@ object DssNativeBridge {
 
     external fun calibratePgm(lightPath: String, darkPath: String, flatPath: String,
                               biasPath: String, outputPath: String): Boolean
+
+    /** Applies master-frame calibration to a 16-bit RGB P6 image. */
+    external fun calibrateRgbPpm16(lightPath: String, darkPath: String?, flatPath: String?,
+                                   biasPath: String?, outputPath: String): Boolean
 }
