@@ -8,3 +8,10 @@ c++ -std=c++17 -O3 -Wall -Wextra -Werror \
   "$ROOT/app/src/main/cpp/stacking_engine16.cpp" \
   -o "$BIN"
 "$BIN"
+
+AFFINE_BIN="/tmp/starforge-affine-fit-test"
+c++ -std=c++17 -O3 -Wall -Wextra -Werror \
+  -I "$ROOT/app/src/main/cpp" \
+  "$ROOT/tests/native/affine_fit_regression.cpp" \
+  -o "$AFFINE_BIN"
+"$AFFINE_BIN"
