@@ -249,7 +249,19 @@ object Starforge16StackingWorkflow {
             val output = File(context.getExternalFilesDir(null), "STARFORGE_Stacked16_" + System.currentTimeMillis() + ".ppm")
             val result = RgbStacking16Manager.stack(alignedLights, output, method)
             if (!result.startsWith("OK|")) { output.delete(); return result }
-            result + "|REGISTERED|" + registrationReports.joinToString(",") + "|CROP:" + crop.width + "x" + crop.height
+            val fits = File(output.parentFile, output.nameWithoutExtension + ".fits")
+            val tiff = File(output.parentFile, output.nameWithoutExtension + ".tif")
+            try {
+                StarforgeExport16.exportFits(output, fits)
+                StarforgeExport16.exportTiff(output, tiff)
+            } catch (exportError: Exception) {
+                fits.delete(); tiff.delete()
+                return "ERROR|Stack berhasil tetapi ekspor FITS/TIFF gagal: " +
+                    (exportError.message ?: "kesalahan format")
+            }
+            result + "|REGISTERED|" + registrationReports.joinToString(",") +
+                "|CROP:" + crop.width + "x" + crop.height +
+                "|FITS:" + fits.absolutePath + "|TIFF:" + tiff.absolutePath
         } catch (error: UnsatisfiedLinkError) {
             "ERROR|Native RGB calibration engine tidak tersedia"
         } catch (error: Exception) {
