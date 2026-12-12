@@ -103,15 +103,49 @@ Java_org_starforge_android_DssNativeBridge_registerAffine(JNIEnv* e,jobject,jstr
   return best;
  };
  const StarGrid gridA=makeGrid(sa),gridB=makeGrid(sb);
- // Estimate a coarse translation robustly before reciprocal matching.
+ // Estimate translation with a 2-D offset vote instead of taking the
+ // median of every nearest-neighbour displacement. In a dense star field,
+ // unrelated neighbours create many plausible but incorrect offsets; the
+ // dominant displacement cluster is much more likely to represent the sky.
  constexpr double coarseRadius=96.0;
- std::vector<double> offsetX,offsetY;
- offsetX.reserve(sa.size());offsetY.reserve(sa.size());
+ constexpr double voteCell=6.0;
+ std::vector<std::array<double,2>> offsets;
+ offsets.reserve(sa.size());
+ std::unordered_map<std::uint64_t,std::vector<std::size_t>> votes;
+ auto voteKey=[](int x,int y)->std::uint64_t {
+  return (static_cast<std::uint64_t>(static_cast<std::uint32_t>(x))<<32) |
+         static_cast<std::uint32_t>(y);
+ };
  for(const auto& aStar:sa){
   const int match=nearest(sb,gridB,aStar.x,aStar.y,coarseRadius);
-  if(match>=0){
-   offsetX.push_back(sb[static_cast<size_t>(match)].x-aStar.x);
-   offsetY.push_back(sb[static_cast<size_t>(match)].y-aStar.y);
+  if(match<0) continue;
+  const auto& bStar=sb[static_cast<size_t>(match)];
+  const double dx=bStar.x-aStar.x,dy=bStar.y-aStar.y;
+  const std::size_t index=offsets.size();
+  offsets.push_back({dx,dy});
+  votes[voteKey(static_cast<int>(std::floor(dx/voteCell)),
+                static_cast<int>(std::floor(dy/voteCell)))].push_back(index);
+ }
+ if(offsets.size()<3)return e->NewDoubleArray(0);
+ std::size_t bestVote=0;
+ int bestCellX=0,bestCellY=0;
+ for(const auto& entry:votes){
+  const int cx=static_cast<int>(static_cast<std::uint32_t>(entry.first>>32));
+  const int cy=static_cast<int>(static_cast<std::uint32_t>(entry.first));
+  std::size_t support=0;
+  for(int oy=-1;oy<=1;++oy) for(int ox=-1;ox<=1;++ox){
+   const auto found=votes.find(voteKey(cx+ox,cy+oy));
+   if(found!=votes.end()) support+=found->second.size();
+  }
+  if(support>bestVote){bestVote=support;bestCellX=cx;bestCellY=cy;}
+ }
+ std::vector<double> offsetX,offsetY;
+ for(int oy=-1;oy<=1;++oy) for(int ox=-1;ox<=1;++ox){
+  const auto found=votes.find(voteKey(bestCellX+ox,bestCellY+oy));
+  if(found==votes.end())continue;
+  for(const std::size_t index:found->second){
+   offsetX.push_back(offsets[index][0]);
+   offsetY.push_back(offsets[index][1]);
   }
  }
  if(offsetX.size()<3)return e->NewDoubleArray(0);
