@@ -1,3 +1,4 @@
+
 name: Build STARFORGE Android APK from incremental ZIP
 
 on:
@@ -30,13 +31,13 @@ jobs:
           ZIP_FILE="$(find . -maxdepth 1 -type f -name 'STARFORGE-Android-Update-*.zip' -print | sort -V | tail -n 1)"
 
           if [ -z "$ZIP_FILE" ]; then
-            echo "No STARFORGE-Android-Update-*.zip found in repository root" >&2
+            echo "No STARFORGE update ZIP found" >&2
             exit 1
           fi
 
           echo "zip_file=$ZIP_FILE" >> "$GITHUB_OUTPUT"
 
-      - name: Apply incremental ZIP without deleting repository source
+      - name: Apply incremental ZIP
         env:
           ZIP_FILE: ${{ steps.archive.outputs.zip_file }}
         shell: bash
@@ -45,13 +46,12 @@ jobs:
 
           TMP="$RUNNER_TEMP/starforge-update"
           mkdir -p "$TMP"
-
           unzip -q "$ZIP_FILE" -d "$TMP"
 
           PROJECT_DIR="$(find "$TMP" -name settings.gradle.kts -print -quit | xargs -r dirname)"
 
           if [ -z "$PROJECT_DIR" ] || [ ! -d "$PROJECT_DIR" ]; then
-            echo "ZIP must contain a project-root settings.gradle.kts" >&2
+            echo "ZIP must contain settings.gradle.kts" >&2
             exit 1
           fi
 
@@ -72,18 +72,14 @@ jobs:
               esac
 
               if [ ! -f "$PROJECT_DIR/$path" ]; then
-                echo "Manifest entry missing from ZIP: $path" >&2
+                echo "Missing manifest file: $path" >&2
                 exit 1
               fi
 
               mkdir -p "$(dirname "$GITHUB_WORKSPACE/$path")"
               cp -f "$PROJECT_DIR/$path" "$GITHUB_WORKSPACE/$path"
-
             done < "$MANIFEST"
           fi
-
-          # Add new files only.
-          # Existing repository files are never overwritten implicitly.
 
           while IFS= read -r -d '' file; do
             rel="${file#"$PROJECT_DIR/"}"
@@ -95,7 +91,6 @@ jobs:
               mkdir -p "$(dirname "$GITHUB_WORKSPACE/$rel")"
               cp -a "$file" "$GITHUB_WORKSPACE/$rel"
             fi
-
           done < <(find "$PROJECT_DIR" -type f -print0)
 
       - name: Set up Java 17
@@ -121,7 +116,81 @@ jobs:
             "ndk;27.2.12479018" \
             "cmake;3.22.1"
 
-      - name: Build APK from repository source
+      - name: Build LibRaw for Android
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          sudo apt-get update
+          sudo apt-get install -y autoconf automake libtool pkg-config make
+
+          NDK="$ANDROID_HOME/ndk/27.2.12479018"
+          TOOLCHAIN="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          DEST="app/src/main/cpp/third_party/libraw"
+
+          mkdir -p "$DEST/include/libraw"
+          mkdir -p "$DEST/lib/arm64-v8a"
+          mkdir -p "$DEST/lib/armeabi-v7a"
+
+          build_libraw() {
+            ABI="$1"
+            HOST="$2"
+            COMPILER="$3"
+
+            SRC="$RUNNER_TEMP/LibRaw-$ABI"
+            PREFIX="$RUNNER_TEMP/LibRaw-install-$ABI"
+
+            git clone --depth 1 --branch 0.21.4 \
+              https://github.com/LibRaw/LibRaw.git "$SRC"
+
+            cd "$SRC"
+
+            autoreconf --install
+
+            export PATH="$TOOLCHAIN:$PATH"
+            export CC="$TOOLCHAIN/${COMPILER}-clang"
+            export CXX="$TOOLCHAIN/${COMPILER}-clang++"
+            export AR="$TOOLCHAIN/llvm-ar"
+            export RANLIB="$TOOLCHAIN/llvm-ranlib"
+            export CFLAGS="-fPIC"
+            export CXXFLAGS="-fPIC"
+
+            ./configure \
+              --host="$HOST" \
+              --prefix="$PREFIX" \
+              --disable-openmp \
+              --disable-lcms \
+              --disable-examples
+
+            make -j2
+
+            test -f lib/.libs/libraw.a
+            test -f lib/.libs/libraw_r.a
+
+            cp -a libraw/. "$GITHUB_WORKSPACE/$DEST/include/libraw/"
+            cp lib/.libs/libraw.a \
+              "$GITHUB_WORKSPACE/$DEST/lib/$ABI/libraw.a"
+
+            cd "$GITHUB_WORKSPACE"
+          }
+
+          build_libraw \
+            arm64-v8a \
+            aarch64-linux-android \
+            aarch64-linux-android26
+
+          build_libraw \
+            armeabi-v7a \
+            arm-linux-androideabi \
+            armv7a-linux-androideabi26
+
+          test -f "$DEST/include/libraw/libraw.h"
+          test -f "$DEST/lib/arm64-v8a/libraw.a"
+          test -f "$DEST/lib/armeabi-v7a/libraw.a"
+
+          echo "LibRaw Android libraries are ready."
+
+      - name: Build STARFORGE APK
         run: gradle assembleDebug --no-daemon --stacktrace
 
       - name: Upload APK
