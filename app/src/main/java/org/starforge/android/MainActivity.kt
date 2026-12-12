@@ -63,7 +63,6 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        preferences.edit().clear().apply()
         window.statusBarColor = Color.rgb(8, 12, 23)
         window.navigationBarColor = Color.rgb(8, 12, 23)
         buildWorkspace()
