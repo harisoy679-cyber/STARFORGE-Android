@@ -9,6 +9,7 @@ import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.provider.OpenableColumns
+import android.content.ContentResolver
 import android.view.Gravity
 import android.widget.ArrayAdapter
 import android.widget.Button
@@ -44,6 +45,10 @@ class MainActivity : Activity() {
     private lateinit var processButton: Button
     private lateinit var process16Button: Button
     private lateinit var stackingMethodSpinner: Spinner
+    private lateinit var outputFolderStatus: TextView
+    private val outputPrefs by lazy { getSharedPreferences("starforge_output", MODE_PRIVATE) }
+    private val outputFolderUri: Uri? get() = outputPrefs.getString("tree_uri", null)?.let { Uri.parse(it) }
+    private val requestOutputFolder = 7402
 
     private var selectedStackingMethod =
         RgbStackingManager.METHOD_AVERAGE
@@ -207,6 +212,23 @@ class MainActivity : Activity() {
         profile.addView(label("CALIBRATION", 10f, accent, true), margin(0, 15, 0, 0))
         profile.addView(label("Calibration is optional: stack LIGHT frames on their own. Add DARK or BIAS when available. FLAT correction requires matching BIAS frames.", 11f, muted, false), margin(0, 5, 0, 0))
         processPage.addView(profile, margin(0, 0, 0, 12))
+
+        val outputCard = card()
+        outputCard.addView(label("OUTPUT DESTINATION", 10f, accent, true))
+        outputCard.addView(label("Pilih folder tujuan ekspor. STARFORGE akan menyimpan FITS/TIFF langsung ke folder ini.", 11f, muted, false), margin(0, 5, 0, 0))
+        outputFolderStatus = label("Folder default: Downloads/STARFORGE", 12f, white, true)
+        outputCard.addView(outputFolderStatus, margin(0, 9, 0, 0))
+        outputCard.addView(actionButton("CHOOSE OUTPUT FOLDER", Color.rgb(43, 79, 117)).apply {
+            setOnClickListener { chooseOutputFolder() }
+        }, margin(0, 10, 0, 0))
+        outputCard.addView(actionButton("USE DEFAULT DOWNLOADS FOLDER", Color.rgb(43, 59, 88)).apply {
+            setOnClickListener {
+                outputPrefs.edit().remove("tree_uri").apply()
+                updateOutputFolderStatus()
+                Toast.makeText(this@MainActivity, "Output kembali ke Downloads/STARFORGE", Toast.LENGTH_LONG).show()
+            }
+        }, margin(0, 7, 0, 0))
+        processPage.addView(outputCard, margin(0, 0, 0, 12))
         val engineCard = card()
         engineCard.addView(label("NATIVE 16-BIT ENGINE", 10f, accent, true))
         engineCard.addView(label("Registration + calibration + pixel integration", 13f, white, true), margin(0, 6, 0, 0))
@@ -285,6 +307,52 @@ class MainActivity : Activity() {
         root.addView(nav)
         setContentView(root)
         showPage(0, pageViews)
+        updateOutputFolderStatus()
+    }
+
+    private fun chooseOutputFolder() {
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                Intent.FLAG_GRANT_WRITE_URI_PERMISSION or
+                Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
+        }
+        startActivityForResult(intent, requestOutputFolder)
+    }
+
+    private fun updateOutputFolderStatus() {
+        if (!::outputFolderStatus.isInitialized) return
+        val uri = outputFolderUri
+        outputFolderStatus.text = if (uri == null) {
+            "Folder default: Downloads/STARFORGE"
+        } else {
+            "Folder pilihan tersimpan:\\n" + (uri.lastPathSegment ?: uri.toString())
+        }
+    }
+
+    @Deprecated("Deprecated by Android, retained for broad device compatibility")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != requestOutputFolder || resultCode != RESULT_OK) return
+        val uri = data?.data ?: return
+        val flags = data.flags and (Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+        try {
+            contentResolver.takePersistableUriPermission(uri, flags)
+            outputPrefs.edit().putString("tree_uri", uri.toString()).apply()
+            updateOutputFolderStatus()
+            Toast.makeText(this, "Folder output berhasil dipilih", Toast.LENGTH_LONG).show()
+        } catch (error: Exception) {
+            Toast.makeText(this, "Tidak dapat menyimpan izin folder: ${error.message}", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private fun publishOutput(sourcePath: String, mimeType: String) {
+        val source = File(sourcePath)
+        val tree = outputFolderUri
+        if (tree == null) {
+            StarforgeOutputPublisher.publish(this, source, mimeType)
+        } else {
+            StarforgeOutputPublisher.publishToTree(this, source, mimeType, tree)
+        }
     }
 
     private fun showPage(index: Int, pages: List<ScrollView>) {
@@ -439,16 +507,16 @@ class MainActivity : Activity() {
                         if (!fitsPath.isNullOrBlank()) choices.add("Save FITS to Downloads")
                         android.app.AlertDialog.Builder(this@MainActivity)
                             .setTitle("Export completed")
-                            .setMessage("Lossless scientific exports are ready. Choose a format to copy into Downloads/STARFORGE.")
+                            .setMessage("Pilih format untuk menyimpan hasil ke folder output yang sudah ditentukan.")
                             .setItems(choices.toTypedArray()) { _, which ->
                                 val isTiff = !tiffPath.isNullOrBlank() && choices[which].contains("TIFF")
                                 val path = if (isTiff) tiffPath else fitsPath
                                 val mime = if (isTiff) "image/tiff" else "application/fits"
                                 inspectionExecutor.execute {
                                     try {
-                                        StarforgeOutputPublisher.publish(this@MainActivity, File(path!!), mime)
+                                        publishOutput(path!!, mime)
                                         runOnUiThread {
-                                            Toast.makeText(this@MainActivity, "Saved to Downloads/STARFORGE", Toast.LENGTH_LONG).show()
+                                            Toast.makeText(this@MainActivity, "Hasil disimpan ke folder output STARFORGE", Toast.LENGTH_LONG).show()
                                         }
                                     } catch (error: Exception) {
                                         runOnUiThread {
