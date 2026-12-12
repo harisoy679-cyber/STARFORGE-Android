@@ -17,10 +17,6 @@ object StarforgeStackingWorkflow {
             return "ERROR|Minimal dua frame LIGHT diperlukan"
         }
 
-        if (lightFrames.size > 2) {
-            return "ERROR|Pengujian awal dibatasi dua frame untuk menjaga RAM"
-        }
-
         if (method !in 0..2) {
             return "ERROR|Metode stacking tidak valid"
         }
