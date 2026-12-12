@@ -67,13 +67,15 @@ object StarforgeExport16 {
                 val buffer = ByteArray(64 * 1024)
                 var n: Int
                 while (input.read(buffer).also { n = it } >= 0) {
-                    for (i in 0 until n step 2) {
-                        if (i + 1 >= n) error("Data RGB terpotong")
-                        val u = ((buffer[i].toInt() and 255) shl 8) or (buffer[i + 1].toInt() and 255)
-                        val signed = u - 32768
-                        out.write((signed ushr 8) and 255)
-                        out.write(signed and 255)
+                    if (n % 2 != 0) error("Data RGB terpotong")
+                    // FITS BZERO=32768: signed big-endian sample is the
+                    // original unsigned sample with its high bit toggled.
+                    var i = 0
+                    while (i < n) {
+                        buffer[i] = (buffer[i].toInt() xor 0x80).toByte()
+                        i += 2
                     }
+                    out.write(buffer, 0, n)
                 }
             }
             val dataBytes = p.width.toLong() * p.height.toLong() * 6L
@@ -117,21 +119,27 @@ object StarforgeExport16 {
             out.seek(bitsOffset.toLong()); repeat(3) { out.writeU16(16) }
             out.seek(xResOffset.toLong()); out.writeU32(72); out.writeU32(1)
             out.seek(yResOffset.toLong()); out.writeU32(72); out.writeU32(1)
-            out.seek(pixelOffset.toLong())
-            RandomAccessFile(ppm, "r").use { src ->
-                src.seek(p.offset)
-                val buffer = ByteArray(64 * 1024)
+        }
+        // Bulk buffered writes avoid millions of tiny RandomAccessFile.write()
+        // calls, which were a major export bottleneck on slower phone storage.
+        RandomAccessFile(ppm, "r").use { src ->
+            src.seek(p.offset)
+            BufferedOutputStream(FileOutputStream(output, true), 1024 * 1024).use { out ->
+                val buffer = ByteArray(1024 * 1024)
                 var remaining = pixelBytes
                 while (remaining > 0) {
-                    val n = src.read(buffer, 0, minOf(buffer.size.toLong(), remaining).toInt())
+                    val wanted = minOf(buffer.size.toLong(), remaining).toInt()
+                    val n = src.read(buffer, 0, wanted)
                     if (n <= 0) error("Data PPM terpotong")
+                    if (n % 2 != 0) error("Sampel 16-bit terpotong")
                     var i = 0
-                    while (i + 1 < n) {
-                        out.write(buffer[i + 1].toInt())
-                        out.write(buffer[i].toInt())
+                    while (i < n) {
+                        val first = buffer[i]
+                        buffer[i] = buffer[i + 1]
+                        buffer[i + 1] = first
                         i += 2
                     }
-                    if (i < n) error("Sampel 16-bit terpotong")
+                    out.write(buffer, 0, n)
                     remaining -= n
                 }
             }
