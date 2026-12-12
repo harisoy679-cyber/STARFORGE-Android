@@ -1,20 +1,23 @@
 package org.starforge.android
 
 /**
- * Experimental 16-bit monochrome processing adapter.
- * Input/output files use binary PGM (P5); 16-bit samples are big-endian.
+ * Android-facing entry points for the portable STARFORGE/DSS processing layer.
+ * PGM input is monochrome 16-bit big-endian. Affine result is [a,b,tx,c,d,ty,inliers,matches].
  */
 object DssNativeBridge {
     init { System.loadLibrary("starforge_native") }
 
-    /** Returns [x,y,flux] triples for detected local maxima. */
     external fun detectStars(path: String, threshold: Double = 1200.0, maxStars: Int = 5000): DoubleArray
 
-    /** Returns [dx,dy,matchedCount]; translation only, not full DSS registration. */
+    /** Legacy translation estimate retained for compatibility. */
     external fun registerTranslation(referencePath: String, targetPath: String,
                                      threshold: Double = 1200.0, maxStars: Int = 5000): DoubleArray
 
-    /** Applies (light-dark) * median(flat-bias)/(flat-bias) to matching PGM frames. */
+    /** Estimates target coordinates from reference coordinates using a six-parameter affine transform. */
+    external fun registerAffine(referencePath: String, targetPath: String,
+                                threshold: Double = 1200.0, maxStars: Int = 2500,
+                                inlierTolerance: Double = 2.5): DoubleArray
+
     external fun calibratePgm(lightPath: String, darkPath: String, flatPath: String,
                               biasPath: String, outputPath: String): Boolean
 }
