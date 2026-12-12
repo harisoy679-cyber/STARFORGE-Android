@@ -289,9 +289,25 @@ jobs:
           fi
 
           echo "APK berhasil dibuat: $APK"
-          echo "APK_BYTES=$(stat -c%s "$APK")"
-          echo "=== Native libraries packaged in APK ==="
-          unzip -l "$APK" | grep -E 'lib/[^ ]+\\.so
+          APK_BYTES=$(stat -c%s "$APK")
+          echo "APK_BYTES=$APK_BYTES"
+          echo "=== APK native libraries ==="
+          unzip -l "$APK" | grep 'lib/' || true
+          for ABI in arm64-v8a armeabi-v7a; do
+            ENTRY="lib/$ABI/libstarforge_native.so"
+            if ! unzip -Z1 "$APK" | grep -Fxq "$ENTRY"; then
+              echo "Native STARFORGE engine missing: $ENTRY"
+              exit 1
+            fi
+            LIB_BYTES=$(unzip -p "$APK" "$ENTRY" | wc -c)
+            echo "$ENTRY: $LIB_BYTES bytes"
+            if [ "$LIB_BYTES" -lt 100000 ]; then
+              echo "Native engine unexpectedly small for $ABI"
+              exit 1
+            fi
+          done
+          echo "Native STARFORGE engine verified for both configured ABIs."
+
       # 11. Buat ZIP source terbaru
       - name: Package STARFORGE source ZIP
         shell: bash
