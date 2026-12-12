@@ -109,7 +109,7 @@ object Starforge16StackingWorkflow {
         biasFrames: List<Uri> = emptyList()
     ): String {
         if (lightFrames.size < 2) return "ERROR|Minimal dua frame LIGHT diperlukan"
-        if (method !in 0..RgbStackingManager.METHOD_KAPPA_SIGMA_CLIPPING) return "ERROR|Metode stacking tidak valid"
+        if (method !in 0..RgbStackingManager.METHOD_MEDIAN_KAPPA_SIGMA_CLIPPING) return "ERROR|Metode stacking tidak valid"
         if (flatFrames.isNotEmpty() && biasFrames.isEmpty())
             return "ERROR|Frame kalibrasi bersifat opsional, tetapi FLAT memerlukan BIAS. Kosongkan semua frame kalibrasi jika tidak digunakan."
         val temporary = mutableListOf<File>()
