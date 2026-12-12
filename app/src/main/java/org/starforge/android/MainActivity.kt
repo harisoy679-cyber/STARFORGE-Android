@@ -368,7 +368,7 @@ class MainActivity : Activity() {
         val method = selectedStackingMethod
 
         if (
-            method in RgbStackingManager.METHOD_SIGMA_CLIPPING..RgbStackingManager.METHOD_KAPPA_SIGMA_CLIPPING &&
+            method in RgbStackingManager.METHOD_SIGMA_CLIPPING..RgbStackingManager.METHOD_MEDIAN_KAPPA_SIGMA_CLIPPING &&
             lightFrames.size < 3
         ) {
             Toast.makeText(
