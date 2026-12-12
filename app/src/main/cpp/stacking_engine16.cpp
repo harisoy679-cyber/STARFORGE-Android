@@ -118,52 +118,54 @@ bool stackRgbFrames16(
         if (frame == nullptr) return false;
     }
 
-    // Semua buffer dibuat sekali, bukan setiap piksel.
-    std::vector<double> samples;
-    std::vector<double> work;
-    std::vector<double> deviations;
-    std::vector<double> filtered;
-
+    // Fast paths avoid floating-point vectors and repeated allocations.
+    if (method == 0) {
+        for (std::size_t pixel = 0; pixel < pixelCount; ++pixel) {
+            for (std::size_t channel = 0; channel < 3; ++channel) {
+                const std::size_t offset = pixel * 3 + channel;
+                std::uint64_t sum = 0;
+                for (const auto* frame : frames) sum += frame[offset];
+                output[offset] = static_cast<std::uint16_t>(
+                    (sum + frames.size() / 2) / frames.size());
+            }
+        }
+        return true;
+    }
+    if (method == 1) {
+        std::vector<std::uint16_t> samples;
+        samples.reserve(frames.size());
+        for (std::size_t pixel = 0; pixel < pixelCount; ++pixel) {
+            for (std::size_t channel = 0; channel < 3; ++channel) {
+                samples.clear();
+                const std::size_t offset = pixel * 3 + channel;
+                for (const auto* frame : frames) samples.push_back(frame[offset]);
+                const std::size_t middle = samples.size() / 2;
+                std::nth_element(samples.begin(), samples.begin() + middle, samples.end());
+                std::uint32_t value = samples[middle];
+                if (samples.size() % 2 == 0) {
+                    const auto lower = *std::max_element(samples.begin(), samples.begin() + middle);
+                    value = (static_cast<std::uint32_t>(lower) + value + 1U) / 2U;
+                }
+                output[offset] = static_cast<std::uint16_t>(value);
+            }
+        }
+        return true;
+    }
+    std::vector<double> samples, work, deviations, filtered;
     samples.reserve(frames.size());
     work.reserve(frames.size());
     deviations.reserve(frames.size());
     filtered.reserve(frames.size());
-
     for (std::size_t pixel = 0; pixel < pixelCount; ++pixel) {
         for (std::size_t channel = 0; channel < 3; ++channel) {
             samples.clear();
-
             const std::size_t offset = pixel * 3 + channel;
-
-            for (const auto* frame : frames) {
-                samples.push_back(
-                    static_cast<double>(frame[offset])
-                );
-            }
-
-            double result = 0.0;
-
-            if (method == 0) {
-                result = average16(samples);
-            } else if (method == 1) {
-                result = median16(samples);
-            } else {
-                result = sigma16(
-                    samples,
-                    work,
-                    deviations,
-                    filtered
-                );
-            }
-
-            result = std::clamp(result, 0.0, 65535.0);
-
-            output[offset] = static_cast<std::uint16_t>(
-                std::round(result)
-            );
+            for (const auto* frame : frames) samples.push_back(frame[offset]);
+            const double result = std::clamp(
+                sigma16(samples, work, deviations, filtered), 0.0, 65535.0);
+            output[offset] = static_cast<std::uint16_t>(std::round(result));
         }
     }
-
     return true;
 }
 
