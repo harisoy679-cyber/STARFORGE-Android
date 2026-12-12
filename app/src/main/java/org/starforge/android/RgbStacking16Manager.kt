@@ -19,18 +19,27 @@ object RgbStacking16Manager {
             return "ERROR|Metode stacking tidak valid"
         }
 
-        for ((index, file) in inputFiles.withIndex()) {
-            if (!file.exists() || !file.isFile || file.length() <= 0L) {
-                return "ERROR|File RGB16 ke-${index + 1} tidak ditemukan"
+        val canonicalPaths = try {
+            inputFiles.mapIndexed { index, file ->
+                if (!file.exists() || !file.isFile || file.length() <= 0L) {
+                    return "ERROR|File RGB16 ke-${index + 1} tidak tersedia: ${file.absolutePath}"
+                }
+                file.canonicalPath
             }
+        } catch (error: Exception) {
+            return "ERROR|Tidak dapat memeriksa file RGB16: ${error.message}"
+        }
+        if (canonicalPaths.toSet().size != canonicalPaths.size) {
+            return "ERROR|Ada frame RGB16 duplikat yang menunjuk file sementara sama"
         }
 
         return try {
-            outputFile.parentFile?.mkdirs()
+            val parent = outputFile.parentFile
+            if (parent != null && !parent.exists() && !parent.mkdirs()) {
+                return "ERROR|Tidak dapat membuat folder output native: ${parent.absolutePath}"
+            }
 
-            val paths = inputFiles.map {
-                it.absolutePath
-            }.toTypedArray()
+            val paths = canonicalPaths.toTypedArray()
 
             val result = NativeBridge.stackRgbPpm16Files(
                 paths,
