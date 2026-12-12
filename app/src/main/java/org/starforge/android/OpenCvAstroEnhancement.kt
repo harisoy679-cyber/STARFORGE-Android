@@ -74,6 +74,8 @@ object OpenCvAstroEnhancement {
             clahe!!.apply(gray16, enhancedGray16)
             gray16.convertTo(gray32, CvType.CV_32F)
             enhancedGray16.convertTo(enhancedGray32, CvType.CV_32F)
+            // Avoid undefined gain in black pixels; keep the noise floor stable.
+            Core.max(gray32, org.opencv.core.Scalar(64.0), gray32)
             Core.divide(enhancedGray32, gray32, gain)
             // Clamp gain to prevent the local contrast stage from amplifying
             // near-black noise or clipping bright stellar cores.
