@@ -485,32 +485,47 @@ class MainActivity : Activity() {
                     }
                     val fitsPath = Regex("""FITS:([^|]+)""").find(result)?.groupValues?.getOrNull(1)
                     val tiffPath = Regex("""TIFF:([^|]+)""").find(result)?.groupValues?.getOrNull(1)
+                    // The processing files intentionally live in app cache. Publish the
+                    // user-facing exports automatically so they are actually visible in
+                    // Pictures/STARFORGE without requiring a second manual save step.
                     if (!fitsPath.isNullOrBlank() || !tiffPath.isNullOrBlank()) {
-                        val choices = mutableListOf<String>()
-                        if (!tiffPath.isNullOrBlank()) choices.add("Save 16-bit TIFF to Downloads")
-                        if (!fitsPath.isNullOrBlank()) choices.add("Save FITS to Downloads")
-                        android.app.AlertDialog.Builder(this@MainActivity)
-                            .setTitle("Export completed")
-                            .setMessage("Pilih format untuk menyimpan hasil ke folder output yang sudah ditentukan.")
-                            .setItems(choices.toTypedArray()) { _, which ->
-                                val isTiff = !tiffPath.isNullOrBlank() && choices[which].contains("TIFF")
-                                val path = if (isTiff) tiffPath else fitsPath
-                                val mime = if (isTiff) "image/tiff" else "application/fits"
-                                inspectionExecutor.execute {
-                                    try {
-                                        publishOutput(path!!, mime)
-                                        runOnUiThread {
-                                            Toast.makeText(this@MainActivity, "Hasil disimpan ke folder output STARFORGE", Toast.LENGTH_LONG).show()
-                                        }
-                                    } catch (error: Exception) {
-                                        runOnUiThread {
-                                            Toast.makeText(this@MainActivity, error.message ?: "Export failed", Toast.LENGTH_LONG).show()
-                                        }
-                                    }
+                        inspectionStatus.text = "Stack selesai. Menyimpan hasil ke Pictures/STARFORGE…"
+                        inspectionExecutor.execute {
+                            val published = mutableListOf<String>()
+                            val failures = mutableListOf<String>()
+                            if (!tiffPath.isNullOrBlank()) {
+                                try {
+                                    publishOutput(tiffPath, "image/tiff")
+                                    published.add("TIFF")
+                                } catch (error: Exception) {
+                                    failures.add("TIFF: " + (error.message ?: "gagal disimpan"))
                                 }
                             }
-                            .setNegativeButton("Later", null)
-                            .show()
+                            if (!fitsPath.isNullOrBlank()) {
+                                try {
+                                    publishOutput(fitsPath, "application/fits")
+                                    published.add("FITS")
+                                } catch (error: Exception) {
+                                    failures.add("FITS: " + (error.message ?: "gagal disimpan"))
+                                }
+                            }
+                            runOnUiThread {
+                                val message = buildString {
+                                    if (published.isNotEmpty()) {
+                                        append(published.joinToString(" + "))
+                                        append(" tersimpan di ")
+                                        append(if (outputFolderUri == null) "Pictures/STARFORGE" else "folder pilihan")
+                                    }
+                                    if (failures.isNotEmpty()) {
+                                        if (isNotEmpty()) append("\\n")
+                                        append("Gagal: ")
+                                        append(failures.joinToString("; "))
+                                    }
+                                }
+                                inspectionStatus.text = message
+                                Toast.makeText(this@MainActivity, message.ifBlank { "Export gagal" }, Toast.LENGTH_LONG).show()
+                            }
+                        }
                     }
                 }
 
