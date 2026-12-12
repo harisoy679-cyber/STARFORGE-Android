@@ -13,13 +13,14 @@ int main() {
  assert(starforge::stackRgbFrames16(p,1,0,out)); assert(out[0]==1800&&out[1]==2800&&out[2]==3800);
  assert(starforge::stackRgbFrames16(p,1,1,out)); assert(out[0]==1000&&out[1]==2000&&out[2]==3000);
  assert(starforge::stackRgbFrames16(p,1,2,out)); assert(out[0]==1000&&out[1]==2000&&out[2]==3000);
+ assert(starforge::stackRgbFrames16(p,1,3,out)); assert(out[0]==1800&&out[1]==2800&&out[2]==3800);
  std::vector<std::vector<std::uint16_t>> even={{10,20,30},{11,21,31},{12,22,32},{13,23,33}};
  p.clear(); for(const auto& f:even)p.push_back(f.data());
  assert(starforge::stackRgbFrames16(p,1,1,out)); assert(out[0]==12&&out[1]==22&&out[2]==32);
  std::vector<std::vector<std::uint16_t>> hot={{65535,400,900},{1234,400,900},{1234,400,900},{1234,400,900},{1234,400,900}};
  p.clear(); for(const auto& f:hot)p.push_back(f.data());
  assert(starforge::stackRgbFrames16(p,1,2,out)); assert(out[0]==1234&&out[1]==400&&out[2]==900);
- assert(!starforge::stackRgbFrames16(p,1,-1,out)); assert(!starforge::stackRgbFrames16(p,1,3,out));
+ assert(!starforge::stackRgbFrames16(p,1,-1,out));
  assert(!starforge::stackRgbFrames16(p,0,0,out)); assert(!starforge::stackRgbFrames16(p,1,0,nullptr));
  std::vector<const std::uint16_t*> nulls={nullptr,nullptr}; assert(!starforge::stackRgbFrames16(nulls,1,0,out));
  std::vector<const std::uint16_t*> one={hot.front().data()}; assert(!starforge::stackRgbFrames16(one,1,0,out));
@@ -31,6 +32,8 @@ int main() {
  noisy[10]={30000,30000,30000};
  p.clear(); for(const auto& f:noisy)p.push_back(f.data());
  assert(starforge::stackRgbFrames16(p,1,2,out));
+ assert(out[0]>=990 && out[0]<=1010 && out[1]==out[0] && out[2]==out[0]);
+ assert(starforge::stackRgbFrames16(p,1,3,out));
  assert(out[0]>=990 && out[0]<=1010 && out[1]==out[0] && out[2]==out[0]);
  // When quantized data produces MAD=0, retain nearby 2-DN signal values
  // instead of collapsing every sample to the exact modal value.
@@ -55,5 +58,5 @@ int main() {
  assert(!starforge::medianFromHistogram16(hist,0,flatMedian));
  hist[10]=1;
  assert(!starforge::medianFromHistogram16(hist,2,flatMedian));
- std::cout<<"PASS: Average, Median, Sigma Clipping, outlier rejection, even median, flat normalization histogram, full-range stress and invalid-input checks\n";
+ std::cout<<"PASS: Average, Median, MAD Sigma Clipping, Kappa-Sigma Clipping, outlier rejection, even median, flat normalization histogram, full-range stress and invalid-input checks\n";
 }
