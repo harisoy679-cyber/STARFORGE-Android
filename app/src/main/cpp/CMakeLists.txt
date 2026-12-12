@@ -24,6 +24,12 @@ add_library(starforge_native SHARED
 
 target_compile_features(starforge_native PRIVATE cxx_std_23)
 
-target_compile_options(starforge_native PRIVATE -Wall -Wextra -Wpedantic)
+# Keep native image-processing kernels optimized even in the debug APK.
+# This materially reduces CPU time in calibration, registration and stacking.
+target_compile_options(starforge_native PRIVATE
+    -Wall -Wextra -Wpedantic
+    -O3
+    -fno-math-errno
+)
 
 target_link_libraries(starforge_native PRIVATE libraw z android log)
