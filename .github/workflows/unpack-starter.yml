@@ -1,10 +1,8 @@
-
-name: Build STARFORGE Android APK from ZIP
+name: Build STARFORGE Android APK from incremental ZIP
 
 on:
   push:
-    branches:
-      - main
+    branches: [ main ]
     paths:
       - "*.zip"
       - ".github/workflows/unpack-starter.yml"
@@ -15,9 +13,7 @@ permissions:
 
 jobs:
   build:
-    name: Build Android APK
     runs-on: ubuntu-latest
-
     env:
       ANDROID_HOME: /usr/local/lib/android/sdk
 
@@ -25,7 +21,7 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Find latest STARFORGE ZIP
+      - name: Select newest update ZIP
         id: archive
         shell: bash
         run: |
@@ -33,55 +29,74 @@ jobs:
 
           ZIP_FILE="$(find . -maxdepth 1 -type f -name 'STARFORGE-Android-Update-*.zip' -print | sort -V | tail -n 1)"
 
-          if [[ -z "$ZIP_FILE" ]]; then
-            ZIP_FILE="$(find . -maxdepth 1 -type f -name 'STARFORGE-Android-Starter.zip' -print -quit)"
-          fi
-
-          if [[ -z "$ZIP_FILE" ]]; then
-            echo "ERROR: STARFORGE ZIP not found."
+          if [ -z "$ZIP_FILE" ]; then
+            echo "No STARFORGE-Android-Update-*.zip found in repository root" >&2
             exit 1
           fi
 
-          echo "Selected ZIP: $ZIP_FILE"
           echo "zip_file=$ZIP_FILE" >> "$GITHUB_OUTPUT"
 
-      - name: Extract project ZIP
+      - name: Apply incremental ZIP without deleting repository source
         env:
           ZIP_FILE: ${{ steps.archive.outputs.zip_file }}
         shell: bash
         run: |
           set -euo pipefail
 
-          EXTRACT_DIR="$RUNNER_TEMP/starforge"
-          mkdir -p "$EXTRACT_DIR"
+          TMP="$RUNNER_TEMP/starforge-update"
+          mkdir -p "$TMP"
 
-          cp app/src/main/java/org/starforge/android/NativeBridge.kt "$RUNNER_TEMP/NativeBridge.kt"
-          cp app/src/main/java/org/starforge/android/MainActivity.kt "$RUNNER_TEMP/MainActivity.kt"
+          unzip -q "$ZIP_FILE" -d "$TMP"
 
-          unzip -q "$ZIP_FILE" -d "$EXTRACT_DIR"
+          PROJECT_DIR="$(find "$TMP" -name settings.gradle.kts -print -quit | xargs -r dirname)"
 
-          SETTINGS_FILE="$(find "$EXTRACT_DIR" -name settings.gradle.kts -print -quit)"
-
-          if [[ -z "$SETTINGS_FILE" ]]; then
-            echo "ERROR: Gradle project not found in ZIP."
+          if [ -z "$PROJECT_DIR" ] || [ ! -d "$PROJECT_DIR" ]; then
+            echo "ZIP must contain a project-root settings.gradle.kts" >&2
             exit 1
           fi
 
-          PROJECT_DIR="$(dirname "$SETTINGS_FILE")"
+          MANIFEST="$PROJECT_DIR/UPDATE-MANIFEST.txt"
 
-          rsync -a --delete \
-            --exclude='.git/' \
-            --exclude='*.zip' \
-            "$PROJECT_DIR/" "$GITHUB_WORKSPACE/"
+          if [ -f "$MANIFEST" ]; then
+            while IFS= read -r path || [ -n "$path" ]; do
+              path="${path%%#*}"
+              path="$(printf '%s' "$path" | xargs)"
 
-          mkdir -p app/src/main/java/org/starforge/android
+              [ -z "$path" ] && continue
 
-          cp "$RUNNER_TEMP/NativeBridge.kt" app/src/main/java/org/starforge/android/NativeBridge.kt
-          cp "$RUNNER_TEMP/MainActivity.kt" app/src/main/java/org/starforge/android/MainActivity.kt
+              case "$path" in
+                /*|*..*)
+                  echo "Unsafe manifest path: $path" >&2
+                  exit 1
+                  ;;
+              esac
 
-          test -f settings.gradle.kts
-          test -f app/build.gradle.kts
-          test -f app/src/main/AndroidManifest.xml
+              if [ ! -f "$PROJECT_DIR/$path" ]; then
+                echo "Manifest entry missing from ZIP: $path" >&2
+                exit 1
+              fi
+
+              mkdir -p "$(dirname "$GITHUB_WORKSPACE/$path")"
+              cp -f "$PROJECT_DIR/$path" "$GITHUB_WORKSPACE/$path"
+
+            done < "$MANIFEST"
+          fi
+
+          # Add new files only.
+          # Existing repository files are never overwritten implicitly.
+
+          while IFS= read -r -d '' file; do
+            rel="${file#"$PROJECT_DIR/"}"
+
+            [ "$rel" = "UPDATE-MANIFEST.txt" ] && continue
+            [ "$rel" = "settings.gradle.kts" ] && continue
+
+            if [ ! -e "$GITHUB_WORKSPACE/$rel" ]; then
+              mkdir -p "$(dirname "$GITHUB_WORKSPACE/$rel")"
+              cp -a "$file" "$GITHUB_WORKSPACE/$rel"
+            fi
+
+          done < <(find "$PROJECT_DIR" -type f -print0)
 
       - name: Set up Java 17
         uses: actions/setup-java@v4
@@ -89,15 +104,13 @@ jobs:
           distribution: temurin
           java-version: "17"
 
-      - name: Set up Gradle 8.11.1
+      - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.11.1"
 
-      - name: Install Android SDK
+      - name: Install Android SDK components
         run: |
-          set -euo pipefail
-
           SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
 
           yes | "$SDKMANAGER" --sdk_root="$ANDROID_HOME" --licenses || true
@@ -108,7 +121,7 @@ jobs:
             "ndk;27.2.12479018" \
             "cmake;3.22.1"
 
-      - name: Build APK
+      - name: Build APK from repository source
         run: gradle assembleDebug --no-daemon --stacktrace
 
       - name: Upload APK
