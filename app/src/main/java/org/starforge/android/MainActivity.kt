@@ -445,7 +445,10 @@ class MainActivity : Activity() {
             val result = Starforge16StackingWorkflow.process(
                 this@MainActivity,
                 lightFrames,
-                method
+                method,
+                frames[FrameType.DARK].orEmpty().toList(),
+                frames[FrameType.FLAT].orEmpty().toList(),
+                frames[FrameType.BIAS].orEmpty().toList()
             )
 
             runOnUiThread {

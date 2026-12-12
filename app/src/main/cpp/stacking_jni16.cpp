@@ -340,3 +340,76 @@ Java_org_starforge_android_NativeBridge_stackRgbPpm16Files(
         return makeResult16(env, "ERROR|Unexpected 16-bit stacking error");
     }
 }
+
+
+/* RGB P6 calibration: calibrated = max(0, light-dark) / normalized(max(1, flat-bias)). */
+extern "C" JNIEXPORT jboolean JNICALL
+Java_org_starforge_android_DssNativeBridge_calibrateRgbPpm16(
+    JNIEnv* env, jobject, jstring lightPath, jstring darkPath,
+    jstring flatPath, jstring biasPath, jstring outputPath
+) {
+    auto toString = [&](jstring value) -> std::string {
+        if (!value) return {};
+        const char* p = env->GetStringUTFChars(value, nullptr);
+        if (!p) return {};
+        std::string s(p); env->ReleaseStringUTFChars(value, p); return s;
+    };
+    const std::string lightName=toString(lightPath), outName=toString(outputPath);
+    const std::string darkName=toString(darkPath), flatName=toString(flatPath), biasName=toString(biasPath);
+    if(lightName.empty()||outName.empty()) return JNI_FALSE;
+    try {
+        Ppm16Stream light,dark,flat,bias;
+        if(!openPpm16(lightName,light)) return JNI_FALSE;
+        const bool hd=!darkName.empty(), hf=!flatName.empty(), hb=!biasName.empty();
+        if(hd&&!openPpm16(darkName,dark)) return JNI_FALSE;
+        if(hf&&!openPpm16(flatName,flat)) return JNI_FALSE;
+        if(hb&&!openPpm16(biasName,bias)) return JNI_FALSE;
+        auto same=[&](const Ppm16Stream& x){return x.width==light.width&&x.height==light.height;};
+        if((hd&&!same(dark))||(hf&&!same(flat))||(hb&&!same(bias))||(hf&&!hb)) return JNI_FALSE;
+        const std::size_t samples=(std::size_t)light.width*3, bytes=samples*2;
+        std::vector<unsigned char> l(bytes),d(bytes),f(bytes),b(bytes),o(bytes);
+        double flatSum=0.0; std::uint64_t flatCount=0;
+        if(hf){
+            for(std::size_t y=0;y<light.height;y++){
+                if(!flat.file.read((char*)f.data(),(std::streamsize)bytes)||
+                   !bias.file.read((char*)b.data(),(std::streamsize)bytes)) return JNI_FALSE;
+                for(std::size_t i=0;i<samples;i++){
+                    std::size_t k=i*2;
+                    unsigned fv=((unsigned)f[k]<<8)|f[k+1], bv=((unsigned)b[k]<<8)|b[k+1];
+                    flatSum+=std::max(0.0,(double)fv-bv); ++flatCount;
+                }
+            }
+            if(flatCount==0||flatSum<=0) return JNI_FALSE;
+            flat.file.close(); bias.file.close();
+            if(!openPpm16(flatName,flat)||!openPpm16(biasName,bias)) return JNI_FALSE;
+        }
+        const double norm=hf?flatSum/(double)flatCount:1.0;
+        std::ofstream out(outName,std::ios::binary|std::ios::trunc);
+        if(!out) return JNI_FALSE;
+        out<<"P6\n"<<light.width<<" "<<light.height<<"\n65535\n";
+        for(std::size_t y=0;y<light.height;y++){
+            if(!light.file.read((char*)l.data(),(std::streamsize)bytes)||
+               (hd&&!dark.file.read((char*)d.data(),(std::streamsize)bytes))||
+               (hf&&(!flat.file.read((char*)f.data(),(std::streamsize)bytes)||
+                     !bias.file.read((char*)b.data(),(std::streamsize)bytes)))){
+                out.close(); std::remove(outName.c_str()); return JNI_FALSE;
+            }
+            for(std::size_t i=0;i<samples;i++){
+                std::size_t k=i*2;
+                double value=std::max(0.0,(double)(((unsigned)l[k]<<8)|l[k+1])-
+                    (hd?(double)(((unsigned)d[k]<<8)|d[k+1]):0.0));
+                if(hf){
+                    double fv=(double)(((unsigned)f[k]<<8)|f[k+1]);
+                    double bv=(double)(((unsigned)b[k]<<8)|b[k+1]);
+                    value*=norm/std::max(1.0,fv-bv);
+                }
+                unsigned short v=(unsigned short)std::clamp(std::round(value),0.0,65535.0);
+                o[k]=(unsigned char)(v>>8); o[k+1]=(unsigned char)(v&255);
+            }
+            out.write((char*)o.data(),(std::streamsize)bytes);
+            if(!out){out.close();std::remove(outName.c_str());return JNI_FALSE;}
+        }
+        out.close(); if(!out){std::remove(outName.c_str());return JNI_FALSE;}
+        return JNI_TRUE;
+    } catch(...) { std::remove(outName.c_str()); return JNI_FALSE; }
+}
