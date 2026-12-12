@@ -7,6 +7,7 @@
 #include <limits>
 #include <string>
 #include <vector>
+#include "affine_fit.h"
 
 namespace {
 struct Image { int w=0,h=0; std::vector<uint16_t> p; };
@@ -50,7 +51,7 @@ std::vector<Star> stars(const Image& im,double threshold,int limit){
  std::sort(out.begin(),out.end(),[](const Star&a,const Star&b){return a.flux>b.flux;});
  if((int)out.size()>limit)out.resize((size_t)limit);return out;
 }
-struct Pair{double x,y,u,v;};
+using Pair = starforge::registration::Pair;
 double medianValue(std::vector<double>& values) {
  if(values.empty()) return 0.0;
  const size_t mid=values.size()/2;
@@ -59,36 +60,6 @@ double medianValue(std::vector<double>& values) {
  if(values.size()%2) return upper;
  const double lower=*std::max_element(values.begin(),values.begin()+mid);
  return (lower+upper)*0.5;
-}
-bool solve3(double a[3][4],double o[3]){
- for(int c=0;c<3;c++){int p=c;for(int r=c+1;r<3;r++)if(std::abs(a[r][c])>std::abs(a[p][c]))p=r;if(std::abs(a[p][c])<1e-9)return false;
-  for(int k=c;k<4;k++)std::swap(a[c][k],a[p][k]);double d=a[c][c];for(int k=c;k<4;k++)a[c][k]/=d;
-  for(int r=0;r<3;r++)if(r!=c){double q=a[r][c];for(int k=c;k<4;k++)a[r][k]-=q*a[c][k];}}
- for(int i=0;i<3;i++)o[i]=a[i][3];return true;
-}
-bool fit(const std::vector<Pair>& p,const std::vector<size_t>& ids,double m[6]){
- // Center source coordinates before forming normal equations. This avoids
- // the large condition-number penalty from solving [x,y,1] at full sensor
- // coordinates (often tens of thousands of pixels from the origin).
- if(ids.size()<3)return false;
- double cx=0.0,cy=0.0;
- for(size_t id:ids){cx+=p[id].x;cy+=p[id].y;}
- cx/=ids.size();cy/=ids.size();
- double n[3][4]{};
- for(size_t id:ids){
-  const auto&q=p[id];double z[3]={q.x-cx,q.y-cy,1.0};
-  for(int i=0;i<3;i++){for(int j=0;j<3;j++)n[i][j]+=z[i]*z[j];n[i][3]+=z[i]*q.u;}
- }
- double a[3][4];std::copy(&n[0][0],&n[0][0]+12,&a[0][0]);double x[3];
- if(!solve3(a,x))return false;
- const double ax=x[0],by=x[1],tx=x[2]-ax*cx-by*cy;
- for(int i=0;i<3;i++){for(int j=0;j<3;j++)a[i][j]=n[i][j];a[i][3]=0.0;}
- for(size_t id:ids){const auto&q=p[id];double z[3]={q.x-cx,q.y-cy,1.0};for(int i=0;i<3;i++)a[i][3]+=z[i]*q.v;}
- if(!solve3(a,x))return false;
- const double cxv=x[0],dy=x[1],ty=x[2]-cxv*cx-dy*cy;
- m[0]=ax;m[1]=by;m[2]=tx;m[3]=cxv;m[4]=dy;m[5]=ty;
- for(double v:std::array<double,6>{m[0],m[1],m[2],m[3],m[4],m[5]})if(!std::isfinite(v))return false;
- return true;
 }
 }
 extern "C" JNIEXPORT jdoubleArray JNICALL
@@ -134,11 +105,11 @@ Java_org_starforge_android_DssNativeBridge_registerAffine(JNIEnv* e,jobject,jstr
  // Deterministic RANSAC: spread triplets through the matched-star list.
  const size_t n=pairs.size();for(size_t k=0;k<std::min<size_t>(500,n*n);k++){
   size_t i=(k*17+1)%n,j=(k*31+n/3)%n,l=(k*47+2*n/3)%n;if(i==j||i==l||j==l)continue;
-  std::vector<size_t> seed{i,j,l};double m[6];if(!fit(pairs,seed,m))continue;std::vector<size_t> in;
+  std::vector<size_t> seed{i,j,l};double m[6];if(!starforge::registration::fitAffine(pairs,seed,m))continue;std::vector<size_t> in;
   for(size_t z=0;z<n;z++){auto&q=pairs[z];double x=m[0]*q.x+m[1]*q.y+m[2],y=m[3]*q.x+m[4]*q.y+m[5];if(std::hypot(x-q.u,y-q.v)<=tol)in.push_back(z);}
   if(in.size()>bestIn.size()){bestIn.swap(in);std::copy(m,m+6,bestM);}
  }
- if(bestIn.size()>=3)fit(pairs,bestIn,bestM);
+ if(bestIn.size()>=3)starforge::registration::fitAffine(pairs,bestIn,bestM);
  jdouble out[8]={bestM[0],bestM[1],bestM[2],bestM[3],bestM[4],bestM[5],(double)bestIn.size(),(double)pairs.size()};
  auto r=e->NewDoubleArray(8);if(r)e->SetDoubleArrayRegion(r,0,8,out);return r;
 }
