@@ -7,6 +7,7 @@
 #include <limits>
 #include <string>
 #include <vector>
+#include <unordered_map>
 #include "affine_fit.h"
 
 namespace {
@@ -67,38 +68,68 @@ Java_org_starforge_android_DssNativeBridge_registerAffine(JNIEnv* e,jobject,jstr
  auto str=[&](jstring s){if(!s)return std::string();const char*c=e->GetStringUTFChars(s,nullptr);if(!c)return std::string();std::string v(c);e->ReleaseStringUTFChars(s,c);return v;};
  Image a,b;if(!readPgm(str(ref),a)||!readPgm(str(target),b)||a.w!=b.w||a.h!=b.h)return e->NewDoubleArray(0);
  auto sa=stars(a,threshold,std::clamp((int)maxStars,20,5000));auto sb=stars(b,threshold,std::clamp((int)maxStars,20,5000));
- // Estimate a coarse translation first. This avoids the old hard 12 px
- // capture radius, which rejected otherwise valid frames after larger dithers.
- // The median of nearest-star offsets is robust against a minority of false pairs.
- std::vector<double> offsetX,offsetY;
- offsetX.reserve(sa.size()); offsetY.reserve(sa.size());
- constexpr double coarseRadius=96.0;
- for(const auto& aStar:sa){
-  double best2=coarseRadius*coarseRadius; const Star* match=nullptr;
-  for(const auto& bStar:sb){
-   const double dx=bStar.x-aStar.x,dy=bStar.y-aStar.y;
-   const double d2=dx*dx+dy*dy;
-   if(d2<best2){best2=d2;match=&bStar;}
+ // Use a spatial hash for star matching. The previous nested loops compared
+ // every star in frame A with every star in frame B twice (O(N^2)); at 4,000
+ // stars this creates tens of millions of distance calculations per frame.
+ // A 12-pixel grid keeps the same search radii but visits only nearby cells.
+ constexpr double cellSize=12.0;
+ using StarGrid=std::unordered_map<std::uint64_t,std::vector<std::size_t>>;
+ auto cellKey=[](int x,int y)->std::uint64_t {
+  return (static_cast<std::uint64_t>(static_cast<std::uint32_t>(x))<<32) |
+         static_cast<std::uint32_t>(y);
+ };
+ auto cellCoord=[](double value)->int { return static_cast<int>(std::floor(value/cellSize)); };
+ auto makeGrid=[&](const std::vector<Star>& points){
+  StarGrid grid;grid.reserve(points.size()*2);
+  for(size_t i=0;i<points.size();++i)
+   grid[cellKey(cellCoord(points[i].x),cellCoord(points[i].y))].push_back(i);
+  return grid;
+ };
+ auto nearest=[&](const std::vector<Star>& points,const StarGrid& grid,
+                  double x,double y,double radius)->int {
+  const int minX=cellCoord(x-radius),maxX=cellCoord(x+radius);
+  const int minY=cellCoord(y-radius),maxY=cellCoord(y+radius);
+  const double radius2=radius*radius;
+  double best2=radius2;
+  int best=-1;
+  for(int gy=minY;gy<=maxY;++gy)for(int gx=minX;gx<=maxX;++gx){
+   const auto found=grid.find(cellKey(gx,gy));
+   if(found==grid.end())continue;
+   for(const size_t index:found->second){
+    const double dx=points[index].x-x,dy=points[index].y-y;
+    const double d2=dx*dx+dy*dy;
+    if(d2<best2 || (d2==best2 && (best<0 || index<static_cast<size_t>(best)))){
+     best2=d2;best=static_cast<int>(index);
+    }
+   }
   }
-  if(match){offsetX.push_back(match->x-aStar.x);offsetY.push_back(match->y-aStar.y);}
+  return best;
+ };
+ const StarGrid gridA=makeGrid(sa),gridB=makeGrid(sb);
+ // Estimate a coarse translation robustly before reciprocal matching.
+ constexpr double coarseRadius=96.0;
+ std::vector<double> offsetX,offsetY;
+ offsetX.reserve(sa.size());offsetY.reserve(sa.size());
+ for(const auto& aStar:sa){
+  const int match=nearest(sb,gridB,aStar.x,aStar.y,coarseRadius);
+  if(match>=0){
+   offsetX.push_back(sb[static_cast<size_t>(match)].x-aStar.x);
+   offsetY.push_back(sb[static_cast<size_t>(match)].y-aStar.y);
+  }
  }
  if(offsetX.size()<3)return e->NewDoubleArray(0);
  const double shiftX=medianValue(offsetX),shiftY=medianValue(offsetY);
- // Reciprocal nearest-neighbour matching around the estimated displacement
- // keeps crowded-field false matches out before the affine RANSAC stage.
- std::vector<int> nearestB(sa.size(),-1), nearestA(sb.size(),-1);
- std::vector<double> distB(sa.size(),144.0), distA(sb.size(),144.0);
- for(size_t i=0;i<sa.size();++i) for(size_t j=0;j<sb.size();++j){
-  const double dx=(sb[j].x-sa[i].x)-shiftX,dy=(sb[j].y-sa[i].y)-shiftY;
-  const double d2=dx*dx+dy*dy;
-  if(d2<distB[i]){distB[i]=d2;nearestB[i]=(int)j;}
-  if(d2<distA[j]){distA[j]=d2;nearestA[j]=(int)i;}
- }
- std::vector<Pair> pairs; pairs.reserve(std::min(sa.size(),sb.size()));
+ // Reciprocal nearest neighbours reject ambiguous/crowded-field matches.
+ std::vector<int> nearestB(sa.size(),-1),nearestA(sb.size(),-1);
+ for(size_t i=0;i<sa.size();++i)
+  nearestB[i]=nearest(sb,gridB,sa[i].x+shiftX,sa[i].y+shiftY,12.0);
+ for(size_t j=0;j<sb.size();++j)
+  nearestA[j]=nearest(sa,gridA,sb[j].x-shiftX,sb[j].y-shiftY,12.0);
+ std::vector<Pair> pairs;pairs.reserve(std::min(sa.size(),sb.size()));
  for(size_t i=0;i<sa.size();++i){
   const int j=nearestB[i];
-  if(j>=0 && nearestA[(size_t)j]==(int)i)
-   pairs.push_back({sa[i].x,sa[i].y,sb[(size_t)j].x,sb[(size_t)j].y});
+  if(j>=0&&nearestA[static_cast<size_t>(j)]==static_cast<int>(i))
+   pairs.push_back({sa[i].x,sa[i].y,sb[static_cast<size_t>(j)].x,sb[static_cast<size_t>(j)].y});
  }
  if(pairs.size()<3)return e->NewDoubleArray(0);
  double bestM[6]={1,0,0,0,1,0};std::vector<size_t> bestIn;const double tol=std::clamp((double)tolerance,0.5,8.0);
