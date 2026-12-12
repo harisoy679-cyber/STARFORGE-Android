@@ -135,7 +135,8 @@ object Starforge16StackingWorkflow {
                 if (files.isEmpty()) return null
                 if (files.size == 1) return files.first()
                 val target = File(context.cacheDir, "starforge_master_" + label + "_" + System.nanoTime() + ".ppm")
-                val result = RgbStacking16Manager.stack(files, target, RgbStackingManager.METHOD_AVERAGE)
+                // Median masters suppress transient hot pixels and cosmic-ray outliers.
+                val result = RgbStacking16Manager.stack(files, target, RgbStackingManager.METHOD_MEDIAN)
                 if (!result.startsWith("OK|")) {
                     target.delete(); throw IllegalStateException("Master " + label + " gagal: " + result)
                 }
@@ -144,19 +145,26 @@ object Starforge16StackingWorkflow {
             val masterDark = master(darks, "dark")
             val masterFlat = master(flats, "flat")
             val masterBias = master(biases, "bias")
-            val calibratedLights = mutableListOf<File>()
-            for ((index, light) in lights.withIndex()) {
-                val calibrated = File(context.cacheDir, "starforge_calibrated_" + System.nanoTime() + "_" + index + ".ppm")
-                val ok = DssNativeBridge.calibrateRgbPpm16(
-                    light.absolutePath, masterDark?.absolutePath, masterFlat?.absolutePath,
-                    masterBias?.absolutePath, calibrated.absolutePath
-                )
-                if (!ok || !calibrated.exists() || calibrated.length() <= 0L) {
-                    calibrated.delete()
-                    return "ERROR|Kalibrasi LIGHT " + (index + 1) +
-                        " gagal. Periksa resolusi dan kombinasi DARK/FLAT/BIAS."
+            val hasCalibration = masterDark != null || masterFlat != null || masterBias != null
+            // Avoid a full-resolution read/write pass when no calibration frames were supplied.
+            val calibratedLights = if (!hasCalibration) {
+                lights
+            } else {
+                val calibrated = mutableListOf<File>()
+                for ((index, light) in lights.withIndex()) {
+                    val target = File(context.cacheDir, "starforge_calibrated_" + System.nanoTime() + "_" + index + ".ppm")
+                    val ok = DssNativeBridge.calibrateRgbPpm16(
+                        light.absolutePath, masterDark?.absolutePath, masterFlat?.absolutePath,
+                        masterBias?.absolutePath, target.absolutePath
+                    )
+                    if (!ok || !target.exists() || target.length() <= 0L) {
+                        target.delete()
+                        return "ERROR|Kalibrasi LIGHT " + (index + 1) +
+                            " gagal. Periksa resolusi dan kombinasi DARK/FLAT/BIAS."
+                    }
+                    calibrated.add(target); temporary.add(target)
                 }
-                calibratedLights.add(calibrated); temporary.add(calibrated)
+                calibrated
             }
             // Star registration on downsampled luminance images.
             val registrationScale = 4
@@ -194,10 +202,22 @@ object Starforge16StackingWorkflow {
             val crop = commonValidCrop(dimensions.first, dimensions.second, transforms)
                 ?: return "ERROR|Area overlap antar frame terlalu kecil untuk stacking"
             val alignedLights = mutableListOf<File>()
+            val fullFrameCrop = crop.left == 0 && crop.top == 0 &&
+                crop.width == dimensions.first && crop.height == dimensions.second
             for ((index, light) in calibratedLights.withIndex()) {
+                val t = transforms[index]
+                val identity = kotlin.math.abs(t[0] - 1.0) < 1e-9 &&
+                    kotlin.math.abs(t[1]) < 1e-9 && kotlin.math.abs(t[2]) < 1e-9 &&
+                    kotlin.math.abs(t[3]) < 1e-9 && kotlin.math.abs(t[4] - 1.0) < 1e-9 &&
+                    kotlin.math.abs(t[5]) < 1e-9
+                // Skip unnecessary resampling when the transform and crop are both identity.
+                if (identity && fullFrameCrop) {
+                    alignedLights.add(light)
+                    continue
+                }
                 val aligned = File(context.cacheDir, "starforge_aligned_" + System.nanoTime() + "_" + index + ".ppm")
                 if (!DssNativeBridge.warpRgbPpm16(light.absolutePath, aligned.absolutePath,
-                        transforms[index], crop.left, crop.top, crop.width, crop.height)) {
+                        t, crop.left, crop.top, crop.width, crop.height)) {
                     aligned.delete()
                     return "ERROR|Penyelarasan frame " + (index + 1) + " gagal saat resampling"
                 }

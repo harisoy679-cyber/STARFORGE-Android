@@ -399,8 +399,12 @@ Java_org_starforge_android_DssNativeBridge_calibrateRgbPpm16(
             }
             for(std::size_t i=0;i<samples;i++){
                 std::size_t k=i*2;
-                double value=std::max(0.0,(double)(((unsigned)l[k]<<8)|l[k+1])-
-                    (hd?(double)(((unsigned)d[k]<<8)|d[k+1]):0.0));
+                const double lightValue = (double)(((unsigned)l[k]<<8)|l[k+1]);
+                const double subtractFrame = hd
+                    ? (double)(((unsigned)d[k]<<8)|d[k+1])
+                    : (hb ? (double)(((unsigned)b[k]<<8)|b[k+1]) : 0.0);
+                // DARK normally includes bias; subtract BIAS separately only without DARK.
+                double value=std::max(0.0, lightValue - subtractFrame);
                 if(hf){
                     double fv=(double)(((unsigned)f[k]<<8)|f[k+1]);
                     double bv=(double)(((unsigned)b[k]<<8)|b[k+1]);
