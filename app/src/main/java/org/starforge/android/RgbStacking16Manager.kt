@@ -15,7 +15,7 @@ object RgbStacking16Manager {
             return "ERROR|Minimal dua foto diperlukan"
         }
 
-        if (method !in RgbStackingManager.METHOD_AVERAGE..RgbStackingManager.METHOD_KAPPA_SIGMA_CLIPPING) {
+        if (method !in RgbStackingManager.METHOD_AVERAGE..RgbStackingManager.METHOD_MEDIAN_KAPPA_SIGMA_CLIPPING) {
             return "ERROR|Metode stacking tidak valid"
         }
 
