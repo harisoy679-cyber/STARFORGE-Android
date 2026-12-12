@@ -217,11 +217,20 @@ Java_org_starforge_android_NativeBridge_stackRgbPpm16Files(
             return makeResult16(env, "ERROR|Image row too large");
         }
 
-        // Larger bands amortize worker-thread startup/join costs. The previous
-        // 16-row bands launched a fresh worker group hundreds of times on
-        // multi-megapixel frames. 64 rows cuts that churn by 4x while keeping
-        // scratch memory bounded (roughly 3 MiB per 4K-wide frame).
-        constexpr std::size_t bandRows = 64;
+        // Larger bands amortize worker-thread startup/join costs. Keep the
+        // aggregate input scratch buffers under a 64 MiB budget where possible,
+        // adapting band height to image width and number of frames. This avoids
+        // both hundreds of tiny worker launches and unbounded per-frame buffers.
+        constexpr std::size_t scratchBudgetBytes = 64U * 1024U * 1024U;
+        constexpr std::size_t minBandRows = 16;
+        constexpr std::size_t maxBandRows = 64;
+        const std::size_t frameTotal = static_cast<std::size_t>(frameCount);
+        if (rowBytes > std::numeric_limits<std::size_t>::max() / 2U / frameTotal) {
+            return makeResult16(env, "ERROR|Image band memory estimate overflow");
+        }
+        const std::size_t bytesPerBandRow = rowBytes * 2U * frameTotal;
+        const std::size_t budgetRows = scratchBudgetBytes / bytesPerBandRow;
+        const std::size_t bandRows = std::clamp(budgetRows, minBandRows, maxBandRows);
         if (rowBytes > std::numeric_limits<std::size_t>::max() / bandRows) {
             return makeResult16(env, "ERROR|Image band too large");
         }
