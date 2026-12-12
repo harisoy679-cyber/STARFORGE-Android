@@ -216,16 +216,16 @@ class MainActivity : Activity() {
         val outputCard = card()
         outputCard.addView(label("OUTPUT DESTINATION", 10f, accent, true))
         outputCard.addView(label("Pilih folder tujuan ekspor. STARFORGE akan menyimpan FITS/TIFF langsung ke folder ini.", 11f, muted, false), margin(0, 5, 0, 0))
-        outputFolderStatus = label("Folder default: Downloads/STARFORGE", 12f, white, true)
+        outputFolderStatus = label("Folder default: Pictures/STARFORGE", 12f, white, true)
         outputCard.addView(outputFolderStatus, margin(0, 9, 0, 0))
         outputCard.addView(actionButton("CHOOSE OUTPUT FOLDER", Color.rgb(43, 79, 117)).apply {
             setOnClickListener { chooseOutputFolder() }
         }, margin(0, 10, 0, 0))
-        outputCard.addView(actionButton("USE DEFAULT DOWNLOADS FOLDER", Color.rgb(43, 59, 88)).apply {
+        outputCard.addView(actionButton("USE DEFAULT PICTURES FOLDER", Color.rgb(43, 59, 88)).apply {
             setOnClickListener {
                 outputPrefs.edit().remove("tree_uri").apply()
                 updateOutputFolderStatus()
-                Toast.makeText(this@MainActivity, "Output kembali ke Downloads/STARFORGE", Toast.LENGTH_LONG).show()
+                Toast.makeText(this@MainActivity, "Output kembali ke Pictures/STARFORGE", Toast.LENGTH_LONG).show()
             }
         }, margin(0, 7, 0, 0))
         processPage.addView(outputCard, margin(0, 0, 0, 12))
@@ -323,9 +323,9 @@ class MainActivity : Activity() {
         if (!::outputFolderStatus.isInitialized) return
         val uri = outputFolderUri
         outputFolderStatus.text = if (uri == null) {
-            "Folder default: Downloads/STARFORGE"
+            "Folder default: Pictures/STARFORGE"
         } else {
-            "Folder pilihan tersimpan:\\n" + (uri.lastPathSegment ?: uri.toString())
+            "Folder pilihan tersimpan:\n" + (uri.lastPathSegment ?: uri.toString())
         }
     }
 
