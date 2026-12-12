@@ -52,21 +52,15 @@ object Starforge16StackingWorkflow {
 
     // Find the largest conservative rectangle that remains valid in every transformed frame.
     private fun commonValidCrop(width: Int, height: Int, transforms: List<DoubleArray>): Crop? {
-        var best: Crop? = null
-        var runTop = -1
-        var runLeft = 0
-        var runRight = width - 1
-        var bestArea = 0L
-        fun finish(bottomExclusive: Int) {
-            if (runTop >= 0 && runRight - runLeft >= 16) {
-                val h = bottomExclusive - runTop
-                val area = (runRight - runLeft).toLong() * h.toLong()
-                if (h >= 16 && area > bestArea) {
-                    bestArea = area
-                    best = Crop(runLeft, runTop, runRight - runLeft, h)
-                }
-            }
-        }
+        // First calculate the valid horizontal interval for every output row.
+        // The previous implementation intersected every row in a long run and
+        // only evaluated the rectangle when that run ended. With even a small
+        // field rotation this could choose a nearly zero-width full-height crop
+        // instead of a much larger rectangle covering almost the whole image.
+        val rowLeft = IntArray(height)
+        val rowRight = IntArray(height) { width - 1 }
+        val rowValid = BooleanArray(height)
+
         for (y in 0 until height) {
             var left = 0.0
             var right = (width - 1).toDouble()
@@ -88,25 +82,37 @@ object Starforge16StackingWorkflow {
             }
             val l = kotlin.math.ceil(left).toInt().coerceAtLeast(0)
             val r = kotlin.math.floor(right).toInt().coerceAtMost(width - 1)
-            if (!valid || r - l < 16) {
-                if (runTop >= 0) finish(y)
-                runTop = -1
-                continue
+            if (valid && r - l + 1 >= 16) {
+                rowLeft[y] = l
+                rowRight[y] = r
+                rowValid[y] = true
             }
-            if (runTop < 0) {
-                runTop = y; runLeft = l; runRight = r
-            } else {
-                val nextLeft = maxOf(runLeft, l)
-                val nextRight = minOf(runRight, r)
-                if (nextRight - nextLeft < 16) {
-                    finish(y)
-                    runTop = y; runLeft = l; runRight = r
-                } else {
-                    runLeft = nextLeft; runRight = nextRight
+        }
+
+        // Search for the maximum-area axis-aligned rectangle shared by all
+        // transforms. Intersecting intervals can only shrink as rows are added,
+        // so each top row can stop as soon as the overlap becomes invalid.
+        var best: Crop? = null
+        var bestArea = 0L
+        for (top in 0 until height) {
+            if (!rowValid[top]) continue
+            var left = 0
+            var right = width - 1
+            for (bottom in top until height) {
+                if (!rowValid[bottom]) break
+                left = maxOf(left, rowLeft[bottom])
+                right = minOf(right, rowRight[bottom])
+                val cropWidth = right - left + 1
+                if (cropWidth < 16) break
+                val cropHeight = bottom - top + 1
+                if (cropHeight < 16) continue
+                val area = cropWidth.toLong() * cropHeight.toLong()
+                if (area > bestArea) {
+                    bestArea = area
+                    best = Crop(left, top, cropWidth, cropHeight)
                 }
             }
         }
-        if (runTop >= 0) finish(height)
         return best
     }
 
