@@ -281,12 +281,25 @@ object Starforge16StackingWorkflow {
             onProgress("Menggabungkan " + alignedLights.size + " frame 16-bit — tahap integrasi")
             val result = RgbStacking16Manager.stack(alignedLights, output, method)
             if (!result.startsWith("OK|")) { output.delete(); return result }
+            // Run a dedicated 16-bit sky-background model after integration.
+            // Keep the untouched linear stack as a fallback if extraction fails.
+            val gradientCorrected = File(output.parentFile, output.nameWithoutExtension + "_gradient.ppm")
+            val exportSource = try {
+                onProgress("Mengekstrak gradien langit 16-bit")
+                if (AstroPostProcessing.removeBackgroundGradient16(
+                        output.absolutePath, gradientCorrected.absolutePath, 64, 0.85
+                    ) && gradientCorrected.exists() && gradientCorrected.length() > 0L
+                ) gradientCorrected else output
+            } catch (_: Exception) {
+                gradientCorrected.delete()
+                output
+            }
             val fits = File(output.parentFile, output.nameWithoutExtension + ".fits")
             val tiff = File(output.parentFile, output.nameWithoutExtension + ".tif")
             try {
                 onProgress("Mengekspor hasil FITS dan TIFF")
-                StarforgeExport16.exportFits(output, fits)
-                StarforgeExport16.exportTiff(output, tiff)
+                StarforgeExport16.exportFits(exportSource, fits)
+                StarforgeExport16.exportTiff(exportSource, tiff)
             } catch (exportError: Exception) {
                 fits.delete(); tiff.delete()
                 return "ERROR|Stack berhasil tetapi ekspor FITS/TIFF gagal: " +
@@ -294,7 +307,7 @@ object Starforge16StackingWorkflow {
             }
             result + "|REGISTERED|" + registrationReports.joinToString(",") +
                 "|CROP:" + crop.width + "x" + crop.height +
-                "|FITS:" + fits.absolutePath + "|TIFF:" + tiff.absolutePath
+                "|BACKGROUND:" + (exportSource == gradientCorrected) + "|FITS:" + fits.absolutePath + "|TIFF:" + tiff.absolutePath
         } catch (error: UnsatisfiedLinkError) {
             "ERROR|Native RGB calibration engine tidak tersedia"
         } catch (error: Exception) {
