@@ -118,9 +118,17 @@ object Ppm16PreviewLoader {
                             return (high shl 8) or low
                         }
 
-                        val red = read16(pixelOffset) * 255 / maxValue
-                        val green = read16(pixelOffset + 2) * 255 / maxValue
-                        val blue = read16(pixelOffset + 4) * 255 / maxValue
+                        // Keep the scientific 16-bit FITS/TIFF data untouched;
+                        // apply a small display-only exposure reduction to the preview.
+                        // This prevents the on-screen stack preview from looking washed out.
+                        fun displayChannel(index: Int): Int {
+                            val linear = read16(index).toDouble() / maxValue
+                            val compensated = (linear * 0.94).coerceIn(0.0, 1.0)
+                            return (compensated * 255.0).toInt().coerceIn(0, 255)
+                        }
+                        val red = displayChannel(pixelOffset)
+                        val green = displayChannel(pixelOffset + 2)
+                        val blue = displayChannel(pixelOffset + 4)
 
                         outputRow[outputX] =
                             (0xFF shl 24) or
