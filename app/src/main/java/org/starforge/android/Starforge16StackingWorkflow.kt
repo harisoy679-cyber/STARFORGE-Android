@@ -183,6 +183,10 @@ object Starforge16StackingWorkflow {
                             " gagal. Periksa resolusi dan kombinasi DARK/FLAT/BIAS."
                     }
                     calibrated.add(target); temporary.add(target)
+                    // Once calibration has been materialized, discard the
+                    // uncalibrated full-resolution conversion immediately.
+                    light.delete()
+                    temporary.remove(light)
                 }
                 calibrated
             }
@@ -276,6 +280,9 @@ object Starforge16StackingWorkflow {
                     return "ERROR|Penyelarasan frame " + (index + 1) + " gagal saat resampling"
                 }
                 alignedLights.add(aligned); temporary.add(aligned)
+                // The registered output replaces this full-size source frame.
+                light.delete()
+                temporary.remove(light)
             }
 
             // Optional progressive integration for the Live Stacking workspace.
