@@ -550,6 +550,40 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun publishLiveStackExports(result: String, status: TextView) {
+        val fitsPath = Regex("""FITS:([^|]+)""").find(result)?.groupValues?.getOrNull(1)
+        val tiffPath = Regex("""TIFF:([^|]+)""").find(result)?.groupValues?.getOrNull(1)
+        if (fitsPath.isNullOrBlank() && tiffPath.isNullOrBlank()) {
+            status.text = "Live stack selesai, tetapi file ekspor tidak ditemukan."
+            return
+        }
+        status.text = "Live stack selesai • menyimpan hasil…"
+        inspectionExecutor.execute {
+            val saved = mutableListOf<String>()
+            val errors = mutableListOf<String>()
+            if (!tiffPath.isNullOrBlank()) {
+                try { publishOutput(tiffPath, "image/tiff"); saved.add("TIFF") }
+                catch (e: Exception) { errors.add("TIFF: " + (e.message ?: "gagal")) }
+            }
+            if (!fitsPath.isNullOrBlank()) {
+                try { publishOutput(fitsPath, "application/fits"); saved.add("FITS") }
+                catch (e: Exception) { errors.add("FITS: " + (e.message ?: "gagal")) }
+            }
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                val destination = if (outputFolderUri == null) "Pictures/STARFORGE" else "folder pilihan"
+                status.text = buildString {
+                    if (saved.isNotEmpty()) append(saved.joinToString(" + ")).append(" tersimpan di ").append(destination)
+                    if (errors.isNotEmpty()) {
+                        if (isNotEmpty()) append("\\n")
+                        append("Gagal: ").append(errors.joinToString("; "))
+                    }
+                }
+                Toast.makeText(this@MainActivity, status.text, Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
     // --------------------------------------------------
     // PROGRESSIVE LIVE STACKING
     // --------------------------------------------------
@@ -603,6 +637,7 @@ class MainActivity : Activity() {
                     if (!outputPath.isNullOrBlank()) {
                         Stack16PreviewDialog.show(this@MainActivity, File(outputPath))
                     }
+                    publishLiveStackExports(result, status)
                 } else {
                     status.text = result.removePrefix("ERROR|")
                     LiveStackPreviewDialog.finish(this@MainActivity, "Stopped • ${result.removePrefix("ERROR|")}")
