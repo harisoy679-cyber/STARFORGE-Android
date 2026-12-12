@@ -89,6 +89,11 @@ jobs:
             exit 1
           fi
 
+          # Keep the repository's CI-validated warp implementation authoritative.
+          OVERRIDE_DIR="$RUNNER_TEMP/starforge-ci-overrides"
+          mkdir -p "$OVERRIDE_DIR"
+          cp "$GITHUB_WORKSPACE/app/src/main/cpp/warp_rgb16.h" "$OVERRIDE_DIR/warp_rgb16.h"
+
           MANIFEST="$PROJECT_DIR/UPDATE-MANIFEST.txt"
 
           # Terapkan file yang tercantum dalam manifest
@@ -133,6 +138,9 @@ jobs:
             fi
 
           done < <(find "$PROJECT_DIR" -type f -print0)
+
+          # Incremental source ZIPs may contain an older warp header; restore the tested repository version.
+          cp "$OVERRIDE_DIR/warp_rgb16.h" "$GITHUB_WORKSPACE/app/src/main/cpp/warp_rgb16.h"
 
           echo "Update STARFORGE berhasil diterapkan."
 
