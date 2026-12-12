@@ -329,22 +329,6 @@ class MainActivity : Activity() {
         }
     }
 
-    @Deprecated("Deprecated by Android, retained for broad device compatibility")
-    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
-        super.onActivityResult(requestCode, resultCode, data)
-        if (requestCode != requestOutputFolder || resultCode != RESULT_OK) return
-        val uri = data?.data ?: return
-        val flags = data.flags and (Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
-        try {
-            contentResolver.takePersistableUriPermission(uri, flags)
-            outputPrefs.edit().putString("tree_uri", uri.toString()).apply()
-            updateOutputFolderStatus()
-            Toast.makeText(this, "Folder output berhasil dipilih", Toast.LENGTH_LONG).show()
-        } catch (error: Exception) {
-            Toast.makeText(this, "Tidak dapat menyimpan izin folder: ${error.message}", Toast.LENGTH_LONG).show()
-        }
-    }
-
     private fun publishOutput(sourcePath: String, mimeType: String) {
         val source = File(sourcePath)
         val tree = outputFolderUri
@@ -797,6 +781,21 @@ class MainActivity : Activity() {
         data: Intent?
     ) {
         super.onActivityResult(requestCode, resultCode, data)
+
+        if (requestCode == requestOutputFolder) {
+            if (resultCode != RESULT_OK || data?.data == null) return
+            val uri = data.data!!
+            val flags = data.flags and (Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+            try {
+                contentResolver.takePersistableUriPermission(uri, flags)
+                outputPrefs.edit().putString("tree_uri", uri.toString()).apply()
+                updateOutputFolderStatus()
+                Toast.makeText(this, "Folder output berhasil dipilih", Toast.LENGTH_LONG).show()
+            } catch (error: Exception) {
+                Toast.makeText(this, "Tidak dapat menyimpan izin folder: ${error.message}", Toast.LENGTH_LONG).show()
+            }
+            return
+        }
 
         if (resultCode != RESULT_OK || data == null) return
 
