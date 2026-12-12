@@ -140,11 +140,28 @@ object Starforge16StackingWorkflow {
                     return null
                 }
                 val file = converted.getOrThrow()
-                result.add(file); temporary.add(file)
+                if (!file.exists() || !file.isFile || file.length() <= 0L) {
+                    failureMessage = "Konversi " + label + " " + (index + 1) +
+                        " tidak menghasilkan file PPM yang valid: " + file.absolutePath
+                    return null
+                }
+                val canonical = file.canonicalFile
+                if (result.any { it.canonicalFile == canonical }) {
+                    failureMessage = "Dua frame " + label + " menunjuk file sementara yang sama: " +
+                        canonical.absolutePath
+                    return null
+                }
+                result.add(canonical)
+                // Track the file immediately so every early return also cleans it.
+                temporary.add(canonical)
             }
             return result
         }
         return try {
+            onProgress("Memeriksa ruang kerja sementara")
+            if (!context.cacheDir.exists() && !context.cacheDir.mkdirs()) {
+                return "ERROR|Tidak dapat membuat folder cache STARFORGE"
+            }
             val lights = convertAll(lightFrames, "LIGHT") ?: return "ERROR|" + failureMessage
             val darks = convertAll(darkFrames, "DARK") ?: return "ERROR|" + failureMessage
             val flats = convertAll(flatFrames, "FLAT") ?: return "ERROR|" + failureMessage
@@ -272,7 +289,12 @@ object Starforge16StackingWorkflow {
             if (!referenceFrame.isFile || referenceFrame.length() <= 0L) {
                 return "ERROR|Frame referensi hasil registrasi tidak ditemukan: " + referenceFrame.name
             }
-            val dimensions = readPpmDimensions(referenceFrame)
+            val dimensions = try {
+                readPpmDimensions(referenceFrame)
+            } catch (error: Exception) {
+                return "ERROR|PPM frame referensi tidak dapat dibaca (" +
+                    referenceFrame.absolutePath + "): " + (error.message ?: "header rusak")
+            }
             val crop = commonValidCrop(dimensions.first, dimensions.second, transforms)
                 ?: return "ERROR|Area overlap antar frame terlalu kecil untuk stacking"
             val alignedLights = mutableListOf<File>()
@@ -325,6 +347,15 @@ object Starforge16StackingWorkflow {
             // permanent output folder. FITS/TIFF are the exported deliverables.
             val output = File(context.cacheDir, "STARFORGE_Stacked16_" + System.currentTimeMillis() + ".ppm")
             onProgress("Menggabungkan " + alignedLights.size + " frame 16-bit — tahap integrasi")
+            val missingBeforeIntegration = alignedLights.withIndex().firstOrNull {
+                !it.value.isFile || it.value.length() <= 0L
+            }
+            if (missingBeforeIntegration != null) {
+                val missing = missingBeforeIntegration.value
+                return "ERROR|Frame hilang sebelum integrasi (" +
+                    (missingBeforeIntegration.index + 1) + "/" + alignedLights.size +
+                    "): " + missing.absolutePath
+            }
             val result = RgbStacking16Manager.stack(alignedLights, output, method)
             if (!result.startsWith("OK|")) { output.delete(); return result }
             // Run a dedicated 16-bit sky-background model after integration.
