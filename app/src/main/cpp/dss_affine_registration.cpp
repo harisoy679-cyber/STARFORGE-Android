@@ -29,11 +29,22 @@ std::vector<Star> stars(const Image& im,double threshold,int limit){
  for(size_t i=0;i<im.p.size();i+=16)sample.push_back(im.p[i]);
  if(sample.empty())return out; auto mid=sample.begin()+sample.size()/2;std::nth_element(sample.begin(),mid,sample.end());
  const double cut=std::max(threshold,(double)*mid+threshold*0.35);
- for(int y=3;y<im.h-3;y+=1)for(int x=3;x<im.w-3;x++){
-  uint16_t v=im.p[(size_t)y*im.w+x];if(v<cut)continue;bool peak=true;
-  for(int yy=-2;yy<=2&&peak;yy++)for(int xx=-2;xx<=2;xx++)if((xx||yy)&&im.p[(size_t)(y+yy)*im.w+x+xx]>v){peak=false;break;}
+ // 8-neighbour peak test avoids the previous 5x5 comparison for every pixel.
+ // A deterministic tie-break prevents flat-topped noise from producing duplicate stars.
+ for(int y=3;y<im.h-3;y++)for(int x=3;x<im.w-3;x++){
+  const size_t center=(size_t)y*im.w+x;
+  const uint16_t v=im.p[center];if(v<cut)continue;bool peak=true;
+  for(int yy=-1;yy<=1&&peak;yy++)for(int xx=-1;xx<=1;xx++){
+   if(xx==0&&yy==0)continue;
+   const size_t ni=(size_t)(y+yy)*im.w+(size_t)(x+xx);
+   const uint16_t nv=im.p[ni];
+   if(nv>v||(nv==v&&ni<center)){peak=false;break;}
+  }
   if(!peak)continue;double sx=0,sy=0,sw=0;
-  for(int yy=-2;yy<=2;yy++)for(int xx=-2;xx<=2;xx++){double q=std::max(0.0,(double)im.p[(size_t)(y+yy)*im.w+x+xx]-cut*0.5);sx+=(x+xx)*q;sy+=(y+yy)*q;sw+=q;}
+  for(int yy=-2;yy<=2;yy++)for(int xx=-2;xx<=2;xx++){
+   const double q=std::max(0.0,(double)im.p[(size_t)(y+yy)*im.w+x+xx]-cut*0.5);
+   sx+=(x+xx)*q;sy+=(y+yy)*q;sw+=q;
+  }
   if(sw>0)out.push_back({sx/sw,sy/sw,sw});
  }
  std::sort(out.begin(),out.end(),[](const Star&a,const Star&b){return a.flux>b.flux;});
