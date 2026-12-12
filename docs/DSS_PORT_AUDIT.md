@@ -10,7 +10,7 @@ DSS license: BSD-3-Clause; see [LICENSE-DSS.txt](../licenses/LICENSE-DSS.txt). T
 - 16-bit RGB Average, Median, and iterative MAD-based Sigma Clipping.
 - Monochrome 16-bit FITS primary-HDU import (BITPIX=16, NAXIS=2 only).
 - 16-bit TIFF export implementation.
-- RGB master-frame creation using Median and a connected DARK/FLAT/BIAS calibration path.
+- RGB master-frame creation using Median and a connected DARK/FLAT/BIAS calibration path. FLAT normalization uses an exact 16-bit histogram median in both mono and RGB calibration paths, avoiding a full-size temporary vector and reducing sensitivity to outlier pixels.
 - Registration from downsampled luminance: local-maximum star detection, greedy one-to-one nearest-neighbour matches, deterministic RANSAC affine fit, and least-squares refinement.
 - Affine warp/resampling of RGB light frames and a conservative common-valid crop before stacking.
 - Native regression tests for stacking kernels, including full-range 16-bit stress and invalid-input cases.
@@ -23,6 +23,7 @@ These are STARFORGE implementations and adapters. They are **not** proof that th
 - Registration is a basic affine estimator. It lacks DSS-grade star-pattern matching, robust geometric model selection for difficult fields, distortion handling, and extensive registration quality diagnostics.
 - Calibration is incomplete: no full DSS-compatible calibration semantics, exposure-scaled dark handling, per-channel/defect-aware calibration validation, or robust master-frame optimization.
 - No complete DSS background calibration, cosmetic correction, hot/cold pixel workflows, drizzle, comet mode, or full set of DSS stacking/rejection/weighting options.
+- Flat-field normalization now shares a tested exact 16-bit histogram-median helper; this improves robustness and avoids allocating a full flat-value vector. It is not a substitute for full DSS master-flat construction or dark-scaling semantics.
 - FITS support is limited to monochrome 2D signed 16-bit primary images. Floating-point, unsigned variants beyond the handled scaling convention, color/multi-plane, Bayer, and multi-HDU workflows are not complete.
 - RAW processing needs validation across camera models, CFA patterns, white-balance choices, linearity, and black-level handling against DSS-compatible reference outputs.
 - The current processing path needs stronger memory-bounded tiling/streaming for large images and frame counts, reliable cancellation, resumability, and progress reporting.
