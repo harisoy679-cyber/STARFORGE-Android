@@ -7,7 +7,7 @@ DSS license: BSD-3-Clause; see [LICENSE-DSS.txt](../licenses/LICENSE-DSS.txt). T
 ## Current implementation (repository state)
 
 - LibRaw-based DNG decoding to 16-bit RGB PPM.
-- 16-bit RGB Average, Median, and iterative MAD-based Sigma Clipping.
+- 16-bit RGB Average, Median, and iterative MAD-based Sigma Clipping using a 2.5-sigma rejection threshold; a regression case checks cosmic-ray-like outlier rejection while preserving normal low-level sky-signal variation.
 - Monochrome 16-bit FITS primary-HDU import (BITPIX=16, NAXIS=2 only).
 - 16-bit TIFF export implementation.
 - RGB master-frame creation using Median and a connected DARK/FLAT/BIAS calibration path. FLAT normalization uses an exact 16-bit histogram median in both mono and RGB calibration paths, avoiding a full-size temporary vector and reducing sensitivity to outlier pixels.
