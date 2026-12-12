@@ -2,6 +2,7 @@
 #define STARFORGE_CALIBRATION_MATH16_H
 
 #include <array>
+#include <cstddef>
 #include <cstdint>
 
 namespace starforge {
