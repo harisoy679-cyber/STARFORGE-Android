@@ -120,7 +120,8 @@ object Starforge16StackingWorkflow {
         context: Context, lightFrames: List<Uri>, method: Int,
         darkFrames: List<Uri> = emptyList(), flatFrames: List<Uri> = emptyList(),
         biasFrames: List<Uri> = emptyList(),
-        onProgress: (String) -> Unit = {}
+        onProgress: (String) -> Unit = {},
+        onLivePreview: ((File, Int, Int) -> Unit)? = null
     ): String {
         if (lightFrames.size < 2) return "ERROR|Minimal dua frame LIGHT diperlukan"
         if (method !in 0..RgbStackingManager.METHOD_MEDIAN_KAPPA_SIGMA_CLIPPING) return "ERROR|Metode stacking tidak valid"
@@ -275,6 +276,25 @@ object Starforge16StackingWorkflow {
                     return "ERROR|Penyelarasan frame " + (index + 1) + " gagal saat resampling"
                 }
                 alignedLights.add(aligned); temporary.add(aligned)
+            }
+
+            // Optional progressive integration for the Live Stacking workspace.
+            // Refresh at a few milestones rather than after every frame so that
+            // preview generation does not dominate the final integration time.
+            if (onLivePreview != null && alignedLights.size >= 2) {
+                val livePreview = File(context.cacheDir, "starforge_live_preview_" + System.nanoTime() + ".ppm")
+                temporary.add(livePreview)
+                val milestones = (2..alignedLights.size step maxOf(1, alignedLights.size / 8)).toMutableSet()
+                milestones.add(alignedLights.size)
+                for (count in milestones.sorted()) {
+                    onProgress("Live stacking: memperbarui preview " + count + "/" + alignedLights.size)
+                    val previewResult = RgbStacking16Manager.stack(
+                        alignedLights.take(count), livePreview, RgbStackingManager.METHOD_AVERAGE
+                    )
+                    if (previewResult.startsWith("OK|") && livePreview.isFile && livePreview.length() > 0L) {
+                        onLivePreview(livePreview, count, alignedLights.size)
+                    }
+                }
             }
 
             val output = File(context.getExternalFilesDir(null), "STARFORGE_Stacked16_" + System.currentTimeMillis() + ".ppm")
