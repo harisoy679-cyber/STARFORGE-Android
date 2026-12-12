@@ -67,11 +67,28 @@ bool solve3(double a[3][4],double o[3]){
  for(int i=0;i<3;i++)o[i]=a[i][3];return true;
 }
 bool fit(const std::vector<Pair>& p,const std::vector<size_t>& ids,double m[6]){
- double n[3][4]{};for(size_t id:ids){const auto&q=p[id];double z[3]={q.x,q.y,1};for(int i=0;i<3;i++){for(int j=0;j<3;j++){n[i][j]+=z[i]*z[j];}n[i][3]+=z[i]*q.u;}}
- double a[3][4];std::copy(&n[0][0],&n[0][0]+12,&a[0][0]);double x[3];if(!solve3(a,x))return false;for(int i=0;i<3;i++)m[i]=x[i];
- std::copy(&n[0][0],&n[0][0]+12,&a[0][0]);for(int i=0;i<3;i++){for(int j=0;j<3;j++)a[i][j]=n[i][j];a[i][3]=0;}
- for(size_t id:ids){const auto&q=p[id];double z[3]={q.x,q.y,1};for(int i=0;i<3;i++)a[i][3]+=z[i]*q.v;}
- if(!solve3(a,x))return false;for(int i=0;i<3;i++)m[i+3]=x[i];return true;
+ // Center source coordinates before forming normal equations. This avoids
+ // the large condition-number penalty from solving [x,y,1] at full sensor
+ // coordinates (often tens of thousands of pixels from the origin).
+ if(ids.size()<3)return false;
+ double cx=0.0,cy=0.0;
+ for(size_t id:ids){cx+=p[id].x;cy+=p[id].y;}
+ cx/=ids.size();cy/=ids.size();
+ double n[3][4]{};
+ for(size_t id:ids){
+  const auto&q=p[id];double z[3]={q.x-cx,q.y-cy,1.0};
+  for(int i=0;i<3;i++){for(int j=0;j<3;j++)n[i][j]+=z[i]*z[j];n[i][3]+=z[i]*q.u;}
+ }
+ double a[3][4];std::copy(&n[0][0],&n[0][0]+12,&a[0][0]);double x[3];
+ if(!solve3(a,x))return false;
+ const double ax=x[0],by=x[1],tx=x[2]-ax*cx-by*cy;
+ for(int i=0;i<3;i++){for(int j=0;j<3;j++)a[i][j]=n[i][j];a[i][3]=0.0;}
+ for(size_t id:ids){const auto&q=p[id];double z[3]={q.x-cx,q.y-cy,1.0};for(int i=0;i<3;i++)a[i][3]+=z[i]*q.v;}
+ if(!solve3(a,x))return false;
+ const double cxv=x[0],dy=x[1],ty=x[2]-cxv*cx-dy*cy;
+ m[0]=ax;m[1]=by;m[2]=tx;m[3]=cxv;m[4]=dy;m[5]=ty;
+ for(double v:std::array<double,6>{m[0],m[1],m[2],m[3],m[4],m[5]})if(!std::isfinite(v))return false;
+ return true;
 }
 }
 extern "C" JNIEXPORT jdoubleArray JNICALL
