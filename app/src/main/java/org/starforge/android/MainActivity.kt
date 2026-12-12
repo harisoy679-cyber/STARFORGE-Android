@@ -394,22 +394,32 @@ class MainActivity : Activity() {
                     val outputPath = result.split("|").getOrNull(3)
 
                     if (!outputPath.isNullOrBlank()) {
-                        StackPreviewDialog.show(
-                            this@MainActivity,
-                            File(outputPath)
-                        )
+                        val stackedFile = File(outputPath)
+                        StackPreviewDialog.show(this@MainActivity, stackedFile)
+                        inspectionStatus.text = "Stack selesai. Menyimpan file hasil…"
+                        inspectionExecutor.execute {
+                            try {
+                                publishOutput(stackedFile.absolutePath, "application/x-portable-pixmap")
+                                runOnUiThread {
+                                    if (!isFinishing && !isDestroyed) {
+                                        inspectionStatus.text = "Hasil PPM tersimpan • " +
+                                            if (outputFolderUri == null) "Pictures/STARFORGE" else "folder pilihan"
+                                        Toast.makeText(this@MainActivity, inspectionStatus.text, Toast.LENGTH_LONG).show()
+                                    }
+                                }
+                            } catch (error: Exception) {
+                                runOnUiThread {
+                                    if (!isFinishing && !isDestroyed) {
+                                        inspectionStatus.text = "Gagal menyimpan hasil: " + (error.message ?: "kesalahan I/O")
+                                        Toast.makeText(this@MainActivity, inspectionStatus.text, Toast.LENGTH_LONG).show()
+                                    }
+                                }
+                            }
+                        }
+                    } else {
+                        inspectionStatus.text = "Stack selesai tetapi jalur file hasil tidak tersedia."
                     }
                 }
-
-                Toast.makeText(
-                    this,
-                    if (result.startsWith("OK|")) {
-                        "STARFORGE stacking successful!"
-                    } else {
-                        result
-                    },
-                    Toast.LENGTH_LONG
-                ).show()
             }
         }
     }
