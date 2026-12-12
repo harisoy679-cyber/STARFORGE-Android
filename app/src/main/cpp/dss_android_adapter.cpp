@@ -1,5 +1,7 @@
 #include <jni.h>
 #include <algorithm>
+#include <array>
+#include <cctype>
 #include <cmath>
 #include <cstdint>
 #include <fstream>
@@ -26,7 +28,9 @@ bool readPgm(const std::string& path, Pgm16& im) {
     if (!token(f,t) || im.w<=0 || im.h<=0 || im.w>30000 || im.h>30000) return false;
     int maxv=0; try { maxv=std::stoi(t); } catch (...) { return false; }
     if (maxv<=0 || maxv>65535) return false;
-    f.get(); const size_t n=(size_t)im.w*(size_t)im.h;
+    char separator=0; if(!f.get(separator)||!std::isspace((unsigned char)separator)) return false;
+    if(separator=='\\r' && f.peek()=='\\n') f.get();
+    const size_t n=(size_t)im.w*(size_t)im.h;
     if (n>200000000) return false;
     im.p.resize(n);
     if (maxv<256) {
@@ -68,10 +72,6 @@ std::vector<Star> detect(const Pgm16& im, double threshold, int limit) {
     if((int)out.size()>limit) out.resize((size_t)limit);
     return out;
 }
-double median(std::vector<double> v) {
-    if(v.empty()) return 0; std::sort(v.begin(),v.end()); size_t n=v.size();
-    return n%2?v[n/2]:(v[n/2-1]+v[n/2])*0.5;
-}
 }
 extern "C" JNIEXPORT jdoubleArray JNICALL
 Java_org_starforge_android_DssNativeBridge_detectStars(JNIEnv* e,jobject,jstring path,jdouble threshold,jint maxStars) {
@@ -100,9 +100,15 @@ Java_org_starforge_android_DssNativeBridge_calibratePgm(JNIEnv* e,jobject,jstrin
     Pgm16 l,d,f,b; if(!readPgm(jstr(e,lightPath),l)||!readPgm(jstr(e,darkPath),d)||
        !readPgm(jstr(e,flatPath),f)||!readPgm(jstr(e,biasPath),b)) return JNI_FALSE;
     if(l.w!=d.w||l.h!=d.h||l.w!=f.w||l.h!=f.h||l.w!=b.w||l.h!=b.h)return JNI_FALSE;
-    std::vector<double> flats; flats.reserve(f.p.size());
-    for(size_t i=0;i<f.p.size();i++) flats.push_back(std::max(0.0,(double)f.p[i]-b.p[i]));
-    double norm=median(flats); if(norm<=0)return JNI_FALSE;
+    std::array<uint64_t,65536> histogram{};
+    for(size_t i=0;i<f.p.size();i++) { const uint16_t v=f.p[i]>b.p[i] ? (uint16_t)(f.p[i]-b.p[i]) : 0; ++histogram[v]; }
+    const uint64_t total=(uint64_t)f.p.size(), lowerTarget=(total-1)/2, upperTarget=total/2;
+    uint64_t cumulative=0; uint16_t lower=0,upper=0; bool haveLower=false,haveUpper=false;
+    for(size_t value=0;value<histogram.size();value++) { cumulative+=histogram[value];
+        if(!haveLower && cumulative>lowerTarget) { lower=(uint16_t)value; haveLower=true; }
+        if(cumulative>upperTarget) { upper=(uint16_t)value; haveUpper=true; break; }
+    }
+    const double norm=((double)lower+(double)upper)*0.5; if(!haveLower||!haveUpper||norm<=0)return JNI_FALSE;
     Pgm16 o{l.w,l.h,std::vector<uint16_t>(l.p.size())};
     for(size_t i=0;i<o.p.size();i++){
         double denom=std::max(1.0,(double)f.p[i]-b.p[i]);
