@@ -121,6 +121,72 @@ Java_org_starforge_android_DssNativeBridge_detectStars(JNIEnv* e,jobject,jstring
     auto r=e->NewDoubleArray((jsize)a.size()); if(r&&!a.empty())e->SetDoubleArrayRegion(r,0,(jsize)a.size(),a.data()); return r;
 }
 extern "C" JNIEXPORT jdoubleArray JNICALL
+Java_org_starforge_android_DssNativeBridge_measureFrameQuality(
+    JNIEnv* e, jobject, jstring path, jdouble threshold, jint maxStars
+) {
+    Pgm16 im;
+    if (!readPgm(jstr(e, path), im)) return e->NewDoubleArray(0);
+    const auto stars = detect(im, threshold, std::clamp((int)maxStars, 1, 20000));
+    if (stars.empty()) {
+        jdouble empty[4] = {0.0, 0.0, 1.0, 0.0};
+        auto result = e->NewDoubleArray(4);
+        if (result) e->SetDoubleArrayRegion(result, 0, 4, empty);
+        return result;
+    }
+
+    // Estimate each detected star's second moments in a compact 5x5 aperture.
+    // Median FWHM and ellipticity are robust to a few saturated or blended stars.
+    std::vector<double> widths, ellipticities;
+    widths.reserve(stars.size());
+    ellipticities.reserve(stars.size());
+    std::vector<double> background;
+    background.reserve(im.p.size() / 16 + 1);
+    for (size_t i = 0; i < im.p.size(); i += 16) background.push_back(im.p[i]);
+    auto mid = background.begin() + background.size() / 2;
+    std::nth_element(background.begin(), mid, background.end());
+    const double floor = static_cast<double>(*mid);
+
+    for (const auto& star : stars) {
+        const int cx = (int)std::lround(star.x);
+        const int cy = (int)std::lround(star.y);
+        double sum=0.0, xx=0.0, yy=0.0, xy=0.0;
+        for (int dy=-2; dy<=2; ++dy) for (int dx=-2; dx<=2; ++dx) {
+            const int x=cx+dx, y=cy+dy;
+            if (x<0 || y<0 || x>=im.w || y>=im.h) continue;
+            const double w=std::max(0.0, (double)im.p[(size_t)y*im.w+x]-floor);
+            sum+=w; xx+=w*dx*dx; yy+=w*dy*dy; xy+=w*dx*dy;
+        }
+        if (sum<=0.0) continue;
+        const double a=xx/sum, b=xy/sum, d=yy/sum;
+        const double trace=a+d;
+        const double disc=std::sqrt(std::max(0.0,(a-d)*(a-d)+4.0*b*b));
+        const double major=std::max(1e-6,(trace+disc)*0.5);
+        const double minor=std::max(1e-6,(trace-disc)*0.5);
+        const double fwhm=2.354820045*std::sqrt((major+minor)*0.5);
+        widths.push_back(fwhm);
+        ellipticities.push_back(std::sqrt(major/minor));
+    }
+    auto med = [](std::vector<double>& v) {
+        if (v.empty()) return 0.0;
+        const size_t m=v.size()/2;
+        std::nth_element(v.begin(),v.begin()+m,v.end());
+        const double hi=v[m];
+        if (v.size()%2) return hi;
+        const double lo=*std::max_element(v.begin(),v.begin()+m);
+        return (lo+hi)*0.5;
+    };
+    const double fwhm=med(widths);
+    const double ellipticity=med(ellipticities);
+    // Score rewards a rich star field but penalizes broad and elongated stars.
+    const double score=std::log1p((double)stars.size()) /
+        std::max(0.25, fwhm*fwhm*ellipticity);
+    jdouble values[4]={(double)stars.size(),fwhm,ellipticity,score};
+    auto result=e->NewDoubleArray(4);
+    if(result)e->SetDoubleArrayRegion(result,0,4,values);
+    return result;
+}
+
+extern "C" JNIEXPORT jdoubleArray JNICALL
 Java_org_starforge_android_DssNativeBridge_registerTranslation(JNIEnv* e,jobject,jstring refPath,jstring targetPath,jdouble threshold,jint maxStars) {
     Pgm16 a,b; if(!readPgm(jstr(e,refPath),a)||!readPgm(jstr(e,targetPath),b)||a.w!=b.w||a.h!=b.h)return e->NewDoubleArray(0);
     auto sa=detect(a,threshold,std::clamp((int)maxStars,1,20000));
