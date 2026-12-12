@@ -12,8 +12,12 @@ object Starforge16StackingWorkflow {
                 if (it.moveToFirst()) it.getString(0).orEmpty() else ""
             }.orEmpty()
         } catch (_: Exception) { uri.lastPathSegment.orEmpty() }
-        return if (name.endsWith(".dng", true)) Raw16DemosaicManager.convert(context, uri)
-        else StandardImage16Converter.convert(context, uri)
+        return when {
+            name.endsWith(".dng", true) -> Raw16DemosaicManager.convert(context, uri)
+            name.endsWith(".fits", true) || name.endsWith(".fit", true) ||
+                name.endsWith(".fts", true) -> Fits16Converter.convert(context, uri)
+            else -> StandardImage16Converter.convert(context, uri)
+        }
     }
 
 
