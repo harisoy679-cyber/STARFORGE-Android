@@ -15,6 +15,7 @@ STARFORGE is an independent Android astrophotography processing and stacking app
 - C++23 native processing via Android NDK
 - JNI + CMake
 - LibRaw for camera RAW/DNG decoding
+- The upstream Skyshot C++ astrometric/star-detection dependency used by current DSS, pinned to `97f65a400852ff4cc3aba0328910509a34e4fbdc` and built for Android NDK
 - GitHub Actions for native tests and APK packaging
 
 ## Current processing pipeline
