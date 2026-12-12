@@ -5,6 +5,12 @@ project(starforge_native LANGUAGES CXX)
 # DSS 6.3+ uses the Skyshot C++ astrometric solver for plate-solving.
 # Pin the same upstream revision so Android builds are reproducible.
 # The upstream repository keeps its CMake project under cpp/ (no root CMakeLists).
+# Optimize native dependencies in Android debug builds so star detection does not time out.
+set(CMAKE_C_FLAGS_DEBUG "-O2 -g0 -DNDEBUG")
+set(CMAKE_CXX_FLAGS_DEBUG "-O2 -g0 -DNDEBUG")
+set(CMAKE_C_FLAGS_RELWITHDEBINFO "-O2 -g0 -DNDEBUG")
+set(CMAKE_CXX_FLAGS_RELWITHDEBINFO "-O2 -g0 -DNDEBUG")
+
 include(FetchContent)
 set(SKYSHOT_BUILD_CLI OFF CACHE BOOL "" FORCE)
 set(SKYSHOT_BUILD_TESTS OFF CACHE BOOL "" FORCE)
