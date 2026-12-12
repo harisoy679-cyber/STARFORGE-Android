@@ -32,9 +32,11 @@ bool readPgm(const std::string& path, Image& im) {
  else{std::vector<uint8_t>b(n*2);if(!f.read((char*)b.data(),(std::streamsize)b.size()))return false;for(size_t i=0;i<n;i++)im.p[i]=(uint16_t)((((unsigned)b[2*i]<<8)|b[2*i+1])*65535u/(unsigned)maxv);}
  return true;
 }
-std::vector<Star> stars(const Image& im,double /*threshold*/,int limit){
- // Use the same upstream Skyshot detector dependency that current DSS uses in
- // its astrometric pipeline instead of STARFORGE's former local-maximum detector.
+std::vector<Star> stars(const Image& im,double threshold,int limit){
+ // Skyshot supplies the sub-pixel source measurements. Apply the caller's
+ // minimum peak-above-local-background threshold here: previously the JNI
+ // threshold was only included in the cache key and never affected detection,
+ // so changing sensitivity in the app silently did nothing.
  skyshot::image_io::GrayImage gray;
  gray.width=static_cast<uint32_t>(im.w);
  gray.height=static_cast<uint32_t>(im.h);
@@ -43,9 +45,11 @@ std::vector<Star> stars(const Image& im,double /*threshold*/,int limit){
  std::atomic<bool> cancel{false};
  const auto deadline=std::chrono::steady_clock::now()+std::chrono::seconds(8);
  const auto field=skyshot::detect::detect(gray,cancel,deadline);
+ const double minimumPeak=std::isfinite(threshold)?std::max(0.0,threshold):0.0;
  std::vector<Star> out;
  out.reserve(std::min(field.stars.size(),static_cast<size_t>(std::max(limit,0))));
  for(const auto& detected:field.stars){
+  if(static_cast<double>(detected.peak)<minimumPeak)continue;
   out.push_back({detected.x,detected.y,detected.flux});
  }
  std::sort(out.begin(),out.end(),[](const Star&a,const Star&b){return a.flux>b.flux;});
