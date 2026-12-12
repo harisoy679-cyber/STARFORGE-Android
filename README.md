@@ -65,3 +65,8 @@ STARFORGE is an independent project and is not an official DeepSkyStacker produc
 ## Public export workflow
 
 After a successful 16-bit integration, STARFORGE can publish the lossless TIFF or FITS result to `Downloads/STARFORGE` on Android 10 and newer. The app writes the completed file through MediaStore and only clears the pending state after the copy succeeds; failed copies are removed rather than left as incomplete downloads.
+
+
+### Frame-quality diagnostics
+
+The 16-bit LIGHT workflow measures a star-field quality estimate for each downsampled luminance frame. It records detected-star count, median 5x5-aperture FWHM estimate, median ellipticity estimate, and a compactness-weighted score. The highest-scoring frame is selected as the affine-registration reference; per-frame quality scores are included in the registration report. This metric is a reference-selection aid, not a substitute for a full photometric frame-weighting model.
