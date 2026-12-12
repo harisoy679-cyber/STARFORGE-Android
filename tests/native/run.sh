@@ -14,4 +14,11 @@ c++ -std=c++17 -O3 -Wall -Wextra -Werror \
   -I "$ROOT/app/src/main/cpp" \
   "$ROOT/tests/native/affine_fit_regression.cpp" \
   -o "$AFFINE_BIN"
+
+WARP_BIN="/tmp/starforge-warp-rgb16-test"
+c++ -std=c++17 -O3 -Wall -Wextra -Werror -pthread \
+  -I "$ROOT/app/src/main/cpp" \
+  "$ROOT/tests/native/warp_rgb16_regression.cpp" \
+  -o "$WARP_BIN"
+"$WARP_BIN"
 "$AFFINE_BIN"
