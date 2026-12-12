@@ -21,7 +21,7 @@ STARFORGE is an independent Android astrophotography processing and stacking app
 
 1. Import supported DNG, image, or limited monochrome 16-bit FITS frames.
 2. Convert supported inputs to a common 16-bit RGB working representation.
-3. Optionally create master DARK/FLAT/BIAS frames and calibrate LIGHT frames.
+3. Optionally create master DARK/FLAT/BIAS frames and calibrate LIGHT frames using median-normalized 16-bit flat correction.
 4. Detect stars in downsampled luminance frames and estimate a basic affine transform.
 5. Warp frames to a common valid region.
 6. Stack with Average, Median, or iterative MAD-based Sigma Clipping.
