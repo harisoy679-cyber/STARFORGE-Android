@@ -32,6 +32,15 @@ int main() {
  p.clear(); for(const auto& f:noisy)p.push_back(f.data());
  assert(starforge::stackRgbFrames16(p,1,2,out));
  assert(out[0]>=990 && out[0]<=1010 && out[1]==out[0] && out[2]==out[0]);
+ // When quantized data produces MAD=0, retain nearby 2-DN signal values
+ // instead of collapsing every sample to the exact modal value.
+ std::vector<std::vector<std::uint16_t>> quantized;
+ for(int i=0;i<5;i++) quantized.push_back({100,100,100});
+ for(int i=0;i<3;i++) quantized.push_back({102,102,102});
+ quantized.push_back({50000,50000,50000});
+ p.clear(); for(const auto& f:quantized)p.push_back(f.data());
+ assert(starforge::stackRgbFrames16(p,1,2,out));
+ assert(out[0]==101 && out[1]==101 && out[2]==101);
  constexpr std::size_t pixels=4096,count=17; std::mt19937 rng(20261212); std::uniform_int_distribution<int> dist(0,65535);
  std::vector<std::vector<std::uint16_t>> randomFrames(count,std::vector<std::uint16_t>(pixels*3)); p.clear();
  for(auto& f:randomFrames){for(auto& v:f)v=static_cast<std::uint16_t>(dist(rng));p.push_back(f.data());}
