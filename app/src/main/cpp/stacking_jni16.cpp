@@ -4,6 +4,7 @@
 #include "stacking_engine16.h"
 
 #include <algorithm>
+#include <array>
 #include <cstdint>
 #include <cstdio>
 #include <fstream>
@@ -371,7 +372,7 @@ Java_org_starforge_android_DssNativeBridge_calibrateRgbPpm16(
         if((hd&&!same(dark))||(hf&&!same(flat))||(hb&&!same(bias))||(hf&&!hb)) return JNI_FALSE;
         const std::size_t samples=(std::size_t)light.width*3, bytes=samples*2;
         std::vector<unsigned char> l(bytes),d(bytes),f(bytes),b(bytes),o(bytes);
-        double flatSum=0.0; std::uint64_t flatCount=0;
+        std::array<std::uint64_t,65536> flatHistogram{}; std::uint64_t flatCount=0;
         if(hf){
             for(std::size_t y=0;y<light.height;y++){
                 if(!flat.file.read((char*)f.data(),(std::streamsize)bytes)||
@@ -379,14 +380,26 @@ Java_org_starforge_android_DssNativeBridge_calibrateRgbPpm16(
                 for(std::size_t i=0;i<samples;i++){
                     std::size_t k=i*2;
                     unsigned fv=((unsigned)f[k]<<8)|f[k+1], bv=((unsigned)b[k]<<8)|b[k+1];
-                    flatSum+=std::max(0.0,(double)fv-bv); ++flatCount;
+                    const unsigned corrected = fv > bv ? fv - bv : 0u;
+                    ++flatHistogram[corrected]; ++flatCount;
                 }
             }
-            if(flatCount==0||flatSum<=0) return JNI_FALSE;
+            if(flatCount==0) return JNI_FALSE;
             flat.file.close(); bias.file.close();
             if(!openPpm16(flatName,flat)||!openPpm16(biasName,bias)) return JNI_FALSE;
         }
-        const double norm=hf?flatSum/(double)flatCount:1.0;
+        double norm=1.0;
+        if(hf) {
+            const std::uint64_t lowerTarget=(flatCount-1)/2, upperTarget=flatCount/2;
+            std::uint64_t cumulative=0; unsigned lower=0,upper=0; bool haveLower=false,haveUpper=false;
+            for(unsigned value=0;value<flatHistogram.size();++value) {
+                cumulative+=flatHistogram[value];
+                if(!haveLower && cumulative>lowerTarget) { lower=value; haveLower=true; }
+                if(cumulative>upperTarget) { upper=value; haveUpper=true; break; }
+            }
+            norm=((double)lower+(double)upper)*0.5;
+            if(!haveLower||!haveUpper||norm<=0.0) return JNI_FALSE;
+        }
         std::ofstream out(outName,std::ios::binary|std::ios::trunc);
         if(!out) return JNI_FALSE;
         out<<"P6\n"<<light.width<<" "<<light.height<<"\n65535\n";
