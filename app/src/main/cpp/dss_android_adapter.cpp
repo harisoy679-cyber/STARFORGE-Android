@@ -29,7 +29,7 @@ bool readPgm(const std::string& path, Pgm16& im) {
     int maxv=0; try { maxv=std::stoi(t); } catch (...) { return false; }
     if (maxv<=0 || maxv>65535) return false;
     char separator=0; if(!f.get(separator)||!std::isspace((unsigned char)separator)) return false;
-    if(separator=='\\r' && f.peek()=='\\n') f.get();
+    if(separator=='\r' && f.peek()=='\n') f.get();
     const size_t n=(size_t)im.w*(size_t)im.h;
     if (n>200000000) return false;
     im.p.resize(n);
