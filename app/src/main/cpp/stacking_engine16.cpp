@@ -113,6 +113,41 @@ static double sigma16(
     return average16(work);
 }
 
+// Median Kappa-Sigma: use the median as the center and scaled MAD as a
+// robust sigma estimate, then iteratively reject cosmic-ray/hot-pixel outliers.
+static double medianKappaSigma16(
+    const std::vector<std::uint16_t>& values,
+    std::vector<std::uint16_t>& work,
+    std::vector<std::uint32_t>& deviations,
+    std::vector<std::uint16_t>& filtered
+) {
+    if (values.empty()) return 0.0;
+    if (values.size() < 3) return average16(values);
+    work.assign(values.begin(), values.end());
+    constexpr double kappa = 2.5;
+    constexpr int maxIterations = 5;
+    for (int iteration = 0; iteration < maxIterations; ++iteration) {
+        if (work.size() < 3) break;
+        const double center = static_cast<double>(medianTwice(work)) * 0.5;
+        deviations.clear();
+        for (const auto value : work) {
+            const double delta = std::abs(static_cast<double>(value) - center);
+            deviations.push_back(static_cast<std::uint32_t>(std::llround(delta * 2.0)));
+        }
+        const double mad = static_cast<double>(medianTwice(deviations)) * 0.25;
+        const double sigma = 1.4826 * mad;
+        const double threshold = sigma > 0.0 ? kappa * sigma : 2.0;
+        filtered.clear();
+        for (const auto value : work) {
+            if (std::abs(static_cast<double>(value) - center) <= threshold)
+                filtered.push_back(value);
+        }
+        if (filtered.size() < 2 || filtered.size() == work.size()) break;
+        work.assign(filtered.begin(), filtered.end());
+    }
+    return average16(work);
+}
+
 // Split independent output pixels across a small number of workers. Each worker
 // owns its scratch buffers, so the hot pixel loop has no locks or shared allocation.
 template <typename Function>
@@ -143,7 +178,7 @@ bool stackRgbFrames16(
     std::uint16_t* output
 ) {
     if (frames.size() < 2 || pixelCount == 0 || output == nullptr) return false;
-    if (method < 0 || method > 3) return false;
+    if (method < 0 || method > 4) return false;
     for (const auto* frame : frames) if (frame == nullptr) return false;
 
     parallelPixels(pixelCount, [&](std::size_t begin, std::size_t end) {
@@ -182,7 +217,7 @@ bool stackRgbFrames16(
                 const double result = std::clamp(
                     method == 2
                         ? sigma16(samples, work, deviations, filtered)
-                        : kappaSigma16(samples, work, filtered),
+                        : (method == 3 ? kappaSigma16(samples, work, filtered) : medianKappaSigma16(samples, work, deviations, filtered)),
                     0.0, 65535.0);
                 output[offset] = static_cast<std::uint16_t>(std::round(result));
             }
