@@ -13,7 +13,7 @@ struct Image { int w=0,h=0; std::vector<uint16_t> p; };
 struct Star { double x,y,flux; };
 bool readPgm(const std::string& path, Image& im) {
  std::ifstream f(path,std::ios::binary); if(!f) return false;
- auto tok=[&](std::string& s){ s.clear(); char c; while(f.get(c)){ if(c=='#'){f.ignore(std::numeric_limits<std::streamsize>::max(),'\n');continue;} if(std::isspace((unsigned char)c)) continue; s+=c; break;} while(f.get(c)){ if(std::isspace((unsigned char)c)) return true; s+=c;} return !s.empty(); };
+ auto tok=[&](std::string& s){ s.clear(); char c; while(f.get(c)){ if(c=='#'){f.ignore(std::numeric_limits<std::streamsize>::max(),'\n');continue;} if(std::isspace((unsigned char)c)) continue; s+=c; break;} while(f.get(c)){ if(std::isspace((unsigned char)c)) { if(c=='\r' && f.peek()=='\n') f.get(); return true; } s+=c;} return !s.empty(); };
  std::string s; if(!tok(s)||s!="P5")return false;
  if(!tok(s))return false; try{im.w=std::stoi(s);}catch(...){return false;}
  if(!tok(s))return false; try{im.h=std::stoi(s);}catch(...){return false;}
