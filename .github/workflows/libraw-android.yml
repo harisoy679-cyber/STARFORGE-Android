@@ -56,8 +56,8 @@ jobs:
           CXX: ${{ matrix.compiler }}-clang++
           AR: llvm-ar
           RANLIB: llvm-ranlib
-          CFLAGS: -fPIC
-          CXXFLAGS: -fPIC
+          CFLAGS: -fPIC -O2 -DNDEBUG
+          CXXFLAGS: -fPIC -O2 -DNDEBUG
         run: |
           ./configure \
             --host=${{ matrix.host }} \
