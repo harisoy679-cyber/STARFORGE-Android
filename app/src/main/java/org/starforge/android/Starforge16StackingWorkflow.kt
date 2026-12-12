@@ -181,14 +181,24 @@ object Starforge16StackingWorkflow {
                 temporary.add(gray)
                 gray
             }
+            // Pick the sharpest/highest-star-count frame as the registration reference,
+            // rather than assuming the first imported exposure is the best one.
+            val starCounts = grayFiles.map { gray ->
+                DssNativeBridge.detectStars(gray.absolutePath, 1200.0, 4000).size / 3
+            }
+            val referenceIndex = starCounts.indices.maxByOrNull { starCounts[it] } ?: 0
+            if (starCounts[referenceIndex] < 8) {
+                return "ERROR|Tidak ditemukan cukup bintang untuk registrasi pada seluruh LIGHT"
+            }
             val transforms = mutableListOf(doubleArrayOf(1.0, 0.0, 0.0, 0.0, 1.0, 0.0))
             val registrationReports = mutableListOf<String>()
             val registeredLights = mutableListOf<File>()
-            registeredLights.add(calibratedLights.first())
-            registrationReports.add("F1:REFERENCE")
-            for (index in 1 until grayFiles.size) {
+            registeredLights.add(calibratedLights[referenceIndex])
+            registrationReports.add("F" + (referenceIndex + 1) + ":REFERENCE_" + starCounts[referenceIndex] + "STARS")
+            for (index in grayFiles.indices) {
+                if (index == referenceIndex) continue
                 val fit = DssNativeBridge.registerAffine(
-                    grayFiles.first().absolutePath, grayFiles[index].absolutePath,
+                    grayFiles[referenceIndex].absolutePath, grayFiles[index].absolutePath,
                     1200.0, 4000, 3.0
                 )
                 if (fit.size < 8) {
