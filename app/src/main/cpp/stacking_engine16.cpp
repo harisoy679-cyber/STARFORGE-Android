@@ -49,10 +49,16 @@ static double sigma16(
         const std::uint64_t mad4 = medianTwice(deviations);
         filtered.clear();
         if (mad4 == 0) {
+            // Integer-quantized 16-bit data can have MAD=0 even when several
+            // legitimate samples differ from the mode by one or two DN.
+            // Preserve that small signal variation while still rejecting
+            // isolated hot pixels and cosmic-ray spikes.
+            constexpr std::uint64_t zeroMadTolerance2 = 4U; // 2 DN in doubled units
             for (const std::uint16_t value : work) {
-                if (static_cast<std::uint64_t>(value) * 2U == center2) {
-                    filtered.push_back(value);
-                }
+                const std::uint64_t value2 = static_cast<std::uint64_t>(value) * 2U;
+                const std::uint64_t deviation2 = value2 > center2
+                    ? value2 - center2 : center2 - value2;
+                if (deviation2 <= zeroMadTolerance2) filtered.push_back(value);
             }
             if (filtered.empty()) return static_cast<double>(center2) * 0.5;
             work.assign(filtered.begin(), filtered.end());
