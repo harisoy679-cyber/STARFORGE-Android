@@ -369,7 +369,9 @@ Java_org_starforge_android_DssNativeBridge_calibrateRgbPpm16(
         if((hd&&!same(dark))||(hf&&!same(flat))||(hb&&!same(bias))||(hf&&!hb)) return JNI_FALSE;
         const std::size_t samples=(std::size_t)light.width*3, bytes=samples*2;
         std::vector<unsigned char> l(bytes),d(bytes),f(bytes),b(bytes),o(bytes);
-        std::array<std::array<std::uint64_t,65536>,3> flatHistograms{};
+        // Keep the three 65,536-bin histograms on the heap. This is about 1.5 MiB;
+        // placing it on the native thread stack can overflow Android worker stacks.
+        std::vector<std::array<std::uint64_t,65536>> flatHistograms(3);
         std::uint64_t flatCount=0;
         if(hf){
             for(std::size_t y=0;y<light.height;y++){
