@@ -393,7 +393,11 @@ class MainActivity : Activity() {
                 frames[FrameType.DARK].orEmpty().toList(),
                 frames[FrameType.FLAT].orEmpty().toList(),
                 frames[FrameType.BIAS].orEmpty().toList()
-            )
+            ) { stage ->
+                runOnUiThread {
+                    if (!isFinishing && !isDestroyed) inspectionStatus.text = stage
+                }
+            }
 
             runOnUiThread {
                 if (isFinishing || isDestroyed) {
