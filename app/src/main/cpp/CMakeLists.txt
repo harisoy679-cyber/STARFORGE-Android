@@ -63,7 +63,7 @@ set(SKYSHOT_JSON_FROM_CHARS [=[
 set(SKYSHOT_JSON_STRTOD [=[
     std::string numString(num);
     char* parseEnd = nullptr;
-    double d = std::strtod(numString.c_str(), &parseEnd);
+    d = std::strtod(numString.c_str(), &parseEnd);
     if (parseEnd != numString.c_str() + numString.size()) fail("invalid number");
     if (!std::isfinite(d)) fail("number out of range");
 ]=])
