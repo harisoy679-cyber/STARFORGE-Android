@@ -194,7 +194,7 @@ class MainActivity : Activity() {
         }
         profile.addView(stackingMethodSpinner)
         profile.addView(label("CALIBRATION", 10f, accent, true), margin(0, 15, 0, 0))
-        profile.addView(label("DARK subtracts thermal signal. BIAS corrects readout offset. FLAT corrects illumination and vignetting; use matching calibration sets.", 11f, muted, false), margin(0, 5, 0, 0))
+        profile.addView(label("Calibration is optional: stack LIGHT frames on their own. Add DARK or BIAS when available. FLAT correction requires matching BIAS frames.", 11f, muted, false), margin(0, 5, 0, 0))
         processPage.addView(profile, margin(0, 0, 0, 12))
         val engineCard = card()
         engineCard.addView(label("NATIVE 16-BIT ENGINE", 10f, accent, true))
