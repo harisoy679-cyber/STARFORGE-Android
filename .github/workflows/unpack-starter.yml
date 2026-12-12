@@ -290,7 +290,74 @@ jobs:
 
           echo "APK berhasil dibuat: $APK"
 
-      # 11. Buat ZIP source terbaru
+      # 11. Audit isi APK: ABI, native libraries, dan ukuran tiap library
+      - name: Audit APK payload and native engine
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          APK="$(find app/build/outputs/apk/debug -name '*.apk' -print -quit)"
+          echo "=== APK TOTAL ==="
+          stat -c '%n %s bytes' "$APK"
+
+          echo "=== APK CONTENTS (TOP LEVEL) ==="
+          unzip -l "$APK" | tail -n +4 | head -n -2
+
+          echo "=== NATIVE LIBRARIES ==="
+          unzip -Z1 "$APK" | grep '^lib/.*\.so
+      - name: Package STARFORGE source ZIP
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          mkdir -p dist
+
+          zip -qr dist/STARFORGE-Android-Source.zip . \
+            -x ".git/*" \
+               ".gradle/*" \
+               "**/.gradle/*" \
+               "*/build/*" \
+               "**/build/*" \
+               "dist/*" \
+               "*.zip"
+
+          test -s dist/STARFORGE-Android-Source.zip
+
+          echo "Source ZIP berhasil dibuat."
+
+      # 12. Upload APK
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: STARFORGE-Android-APK
+          path: app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+          retention-days: 14
+
+      # 13. Upload ZIP source
+      - name: Upload source ZIP
+        uses: actions/upload-artifact@v4
+        with:
+          name: STARFORGE-Android-Source-ZIP
+          path: dist/STARFORGE-Android-Source.zip
+          if-no-files-found: error
+          retention-days: 14
+ | while IFS= read -r lib; do
+            bytes="$(unzip -p "$APK" "$lib" | wc -c)"
+            printf '%12s bytes  %s\n' "$bytes" "$lib"
+          done
+
+          echo "=== REQUIRED ENGINE LIBRARY CHECK ==="
+          for abi in arm64-v8a armeabi-v7a; do
+            if unzip -Z1 "$APK" | grep -qx "lib/$abi/libstarforge_native.so"; then
+              echo "FOUND: $abi/libstarforge_native.so"
+            else
+              echo "MISSING: $abi/libstarforge_native.so"
+              exit 1
+            fi
+          done
+
+      # 12. Buat ZIP source terbaru
       - name: Package STARFORGE source ZIP
         shell: bash
         run: |
