@@ -12,10 +12,13 @@
 #include <skyshot/detect.hpp>
 #include <atomic>
 #include <chrono>
+#include <mutex>
+#include <sys/stat.h>
 
 namespace {
 struct Image { int w=0,h=0; std::vector<uint16_t> p; };
 struct Star { double x,y,flux; };
+struct RefStarCache { std::string path; long long size=-1; long long mtime=0; int w=0,h=0; int limit=0; double threshold=0.0; std::vector<Star> stars; };
 bool readPgm(const std::string& path, Image& im) {
  std::ifstream f(path,std::ios::binary); if(!f) return false;
  auto tok=[&](std::string& s){ s.clear(); char c; while(f.get(c)){ if(c=='#'){f.ignore(std::numeric_limits<std::streamsize>::max(),'\n');continue;} if(std::isspace((unsigned char)c)) continue; s+=c; break;} while(f.get(c)){ if(std::isspace((unsigned char)c)) { if(c=='\r' && f.peek()=='\n') f.get(); return true; } s+=c;} return !s.empty(); };
@@ -64,7 +67,29 @@ extern "C" JNIEXPORT jdoubleArray JNICALL
 Java_org_starforge_android_DssNativeBridge_registerAffine(JNIEnv* e,jobject,jstring ref,jstring target,jdouble threshold,jint maxStars,jdouble tolerance){
  auto str=[&](jstring s){if(!s)return std::string();const char*c=e->GetStringUTFChars(s,nullptr);if(!c)return std::string();std::string v(c);e->ReleaseStringUTFChars(s,c);return v;};
  Image a,b;if(!readPgm(str(ref),a)||!readPgm(str(target),b)||a.w!=b.w||a.h!=b.h)return e->NewDoubleArray(0);
- auto sa=stars(a,threshold,std::clamp((int)maxStars,20,5000));auto sb=stars(b,threshold,std::clamp((int)maxStars,20,5000));
+ const int starLimit=std::clamp((int)maxStars,20,5000);
+ // The same reference is matched against every frame. Cache its detections;
+ // threshold is part of the key to prevent stale results when sensitivity changes.
+ std::vector<Star> sa;
+ {
+  static std::mutex referenceMutex;
+  static RefStarCache referenceCache;
+  const std::string refPath=str(ref);
+  struct stat info{};
+  const bool haveStat=::stat(refPath.c_str(),&info)==0;
+  const long long fileSize=haveStat?static_cast<long long>(info.st_size):-1;
+  const long long fileTime=haveStat?static_cast<long long>(info.st_mtime):0;
+  std::lock_guard<std::mutex> lock(referenceMutex);
+  if(haveStat&&referenceCache.path==refPath&&referenceCache.size==fileSize&&
+     referenceCache.mtime==fileTime&&referenceCache.w==a.w&&referenceCache.h==a.h&&
+     referenceCache.limit==starLimit&&referenceCache.threshold==threshold){
+   sa=referenceCache.stars;
+  }else{
+   sa=stars(a,threshold,starLimit);
+   referenceCache={refPath,fileSize,fileTime,a.w,a.h,starLimit,threshold,sa};
+  }
+ }
+ auto sb=stars(b,threshold,starLimit);
  // Use a spatial hash for star matching. The previous nested loops compared
  // every star in frame A with every star in frame B twice (O(N^2)); at 4,000
  // stars this creates tens of millions of distance calculations per frame.
