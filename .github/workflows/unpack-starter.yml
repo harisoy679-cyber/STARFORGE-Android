@@ -15,6 +15,7 @@ permissions:
 
 jobs:
   build:
+    name: Build Android APK
     runs-on: ubuntu-latest
 
     env:
@@ -24,7 +25,7 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Select uploaded project ZIP
+      - name: Find latest STARFORGE ZIP
         id: archive
         shell: bash
         run: |
@@ -32,15 +33,16 @@ jobs:
 
           ZIP_FILE="$(find . -maxdepth 1 -type f -name 'STARFORGE-Android-Update-*.zip' -print | sort -V | tail -n 1)"
 
-          if [ -z "$ZIP_FILE" ]; then
+          if [[ -z "$ZIP_FILE" ]]; then
             ZIP_FILE="$(find . -maxdepth 1 -type f -name 'STARFORGE-Android-Starter.zip' -print -quit)"
           fi
 
-          if [ -z "$ZIP_FILE" ]; then
-            echo "STARFORGE ZIP not found"
+          if [[ -z "$ZIP_FILE" ]]; then
+            echo "ERROR: STARFORGE ZIP not found."
             exit 1
           fi
 
+          echo "Selected ZIP: $ZIP_FILE"
           echo "zip_file=$ZIP_FILE" >> "$GITHUB_OUTPUT"
 
       - name: Extract project ZIP
@@ -50,48 +52,36 @@ jobs:
         run: |
           set -euo pipefail
 
-          mkdir -p "$RUNNER_TEMP/starforge"
+          EXTRACT_DIR="$RUNNER_TEMP/starforge"
+          mkdir -p "$EXTRACT_DIR"
 
-          # Simpan file Kotlin asli dari repository
-          cp app/src/main/java/org/starforge/android/NativeBridge.kt \
-            "$RUNNER_TEMP/NativeBridge.kt"
+          cp app/src/main/java/org/starforge/android/NativeBridge.kt "$RUNNER_TEMP/NativeBridge.kt"
+          cp app/src/main/java/org/starforge/android/MainActivity.kt "$RUNNER_TEMP/MainActivity.kt"
 
-          cp app/src/main/java/org/starforge/android/MainActivity.kt \
-            "$RUNNER_TEMP/MainActivity.kt"
+          unzip -q "$ZIP_FILE" -d "$EXTRACT_DIR"
 
-          # Ekstrak ZIP yang diunggah
-          unzip -q "$ZIP_FILE" -d "$RUNNER_TEMP/starforge"
+          SETTINGS_FILE="$(find "$EXTRACT_DIR" -name settings.gradle.kts -print -quit)"
 
-          SETTINGS_FILE="$(find "$RUNNER_TEMP/starforge" -name settings.gradle.kts -print -quit)"
-
-          if [ -z "$SETTINGS_FILE" ]; then
-            echo "Gradle project not found in ZIP"
+          if [[ -z "$SETTINGS_FILE" ]]; then
+            echo "ERROR: Gradle project not found in ZIP."
             exit 1
           fi
 
           PROJECT_DIR="$(dirname "$SETTINGS_FILE")"
 
-          # Salin isi proyek dari ZIP
-          rsync -a \
+          rsync -a --delete \
             --exclude='.git/' \
             --exclude='*.zip' \
             "$PROJECT_DIR/" "$GITHUB_WORKSPACE/"
 
-          # Pulihkan kedua file Kotlin yang kompatibel
           mkdir -p app/src/main/java/org/starforge/android
 
-          cp "$RUNNER_TEMP/NativeBridge.kt" \
-            app/src/main/java/org/starforge/android/NativeBridge.kt
+          cp "$RUNNER_TEMP/NativeBridge.kt" app/src/main/java/org/starforge/android/NativeBridge.kt
+          cp "$RUNNER_TEMP/MainActivity.kt" app/src/main/java/org/starforge/android/MainActivity.kt
 
-          cp "$RUNNER_TEMP/MainActivity.kt" \
-            app/src/main/java/org/starforge/android/MainActivity.kt
-
-          # Periksa struktur proyek
           test -f settings.gradle.kts
           test -f app/build.gradle.kts
           test -f app/src/main/AndroidManifest.xml
-          test -f app/src/main/java/org/starforge/android/NativeBridge.kt
-          test -f app/src/main/java/org/starforge/android/MainActivity.kt
 
       - name: Set up Java 17
         uses: actions/setup-java@v4
@@ -99,13 +89,15 @@ jobs:
           distribution: temurin
           java-version: "17"
 
-      - name: Set up Gradle
+      - name: Set up Gradle 8.11.1
         uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: "8.9"
+          gradle-version: "8.11.1"
 
       - name: Install Android SDK
         run: |
+          set -euo pipefail
+
           SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
 
           yes | "$SDKMANAGER" --sdk_root="$ANDROID_HOME" --licenses || true
