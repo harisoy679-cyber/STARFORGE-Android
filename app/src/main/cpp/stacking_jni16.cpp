@@ -3,6 +3,7 @@
 #include "calibration_math16.h"
 
 #include "stacking_engine16.h"
+#include "warp_rgb16.h"
 
 #include <algorithm>
 #include <array>
@@ -499,68 +500,14 @@ Java_org_starforge_android_DssNativeBridge_warpRgbPpm16(
         std::string s(p); env->ReleaseStringUTFChars(value, p); return s;
     };
     const std::string inName = str(inputPath), outName = str(outputPath);
-    if (inName.empty() || outName.empty() || outputWidth < 16 || outputHeight < 16 ||
-        cropX < 0 || cropY < 0 || transform == nullptr) return JNI_FALSE;
+    if (inName.empty() || outName.empty() || transform == nullptr) return JNI_FALSE;
     if (env->GetArrayLength(transform) < 6) return JNI_FALSE;
     jdouble t[6]; env->GetDoubleArrayRegion(transform, 0, 6, t);
-    for (double v : t) if (!std::isfinite(v)) return JNI_FALSE;
     try {
-        Ppm16Stream in;
-        if (!openPpm16(inName, in)) return JNI_FALSE;
-        const std::size_t rowSamples = (std::size_t)in.width * 3;
-        const std::size_t rowBytes = rowSamples * 2;
-        std::map<int, std::vector<std::uint16_t>> cache;
-        auto getRow = [&](int y) -> const std::vector<std::uint16_t>* {
-            if (y < 0 || y >= (int)in.height) return nullptr;
-            auto found = cache.find(y);
-            if (found != cache.end()) return &found->second;
-            std::vector<unsigned char> raw(rowBytes);
-            const std::streamoff offset = (std::streamoff)in.dataOffset +
-                (std::streamoff)y * (std::streamoff)rowBytes;
-            in.file.clear(); in.file.seekg(offset, std::ios::beg);
-            if (!in.file.read((char*)raw.data(), (std::streamsize)rowBytes)) return nullptr;
-            std::vector<std::uint16_t> decoded(rowSamples);
-            for (std::size_t i = 0; i < rowSamples; ++i)
-                decoded[i] = (std::uint16_t)(((unsigned)raw[i*2] << 8) | raw[i*2+1]);
-            if (cache.size() >= 8) {
-                auto victim = cache.begin();
-                while (victim != cache.end() && (victim->first == y || victim->first == y + 1)) ++victim;
-                if (victim != cache.end()) cache.erase(victim);
-            }
-            return &cache.emplace(y, std::move(decoded)).first->second;
-        };
-        std::ofstream out(outName, std::ios::binary | std::ios::trunc);
-        if (!out) return JNI_FALSE;
-        out << "P6\n" << outputWidth << " " << outputHeight << "\n65535\n";
-        std::vector<unsigned char> output((std::size_t)outputWidth * 6);
-        for (int y = 0; y < outputHeight; ++y) {
-            for (int x = 0; x < outputWidth; ++x) {
-                const double rx = (double)(cropX + x), ry = (double)(cropY + y);
-                const double sx = t[0]*rx + t[1]*ry + t[2];
-                const double sy = t[3]*rx + t[4]*ry + t[5];
-                if (!(sx >= 0.0 && sy >= 0.0 && sx < (double)in.width-1.0 &&
-                      sy < (double)in.height-1.0)) {
-                    out.close(); std::remove(outName.c_str()); return JNI_FALSE;
-                }
-                const int x0 = (int)std::floor(sx), y0 = (int)std::floor(sy);
-                const double fx = sx-x0, fy = sy-y0;
-                const auto* r0 = getRow(y0); const auto* r1 = getRow(y0+1);
-                if (!r0 || !r1) { out.close(); std::remove(outName.c_str()); return JNI_FALSE; }
-                const std::size_t p0 = (std::size_t)x0*3, p1 = (std::size_t)(x0+1)*3;
-                for (int c=0;c<3;c++) {
-                    const double top = (*r0)[p0+c]*(1.0-fx)+(*r0)[p1+c]*fx;
-                    const double bottom = (*r1)[p0+c]*(1.0-fx)+(*r1)[p1+c]*fx;
-                    const unsigned short value = (unsigned short)std::clamp(
-                        (int)std::lround(top*(1.0-fy)+bottom*fy),0,65535);
-                    const std::size_t q=((std::size_t)x*3+(std::size_t)c)*2;
-                    output[q]=(unsigned char)(value>>8); output[q+1]=(unsigned char)(value&255);
-                }
-            }
-            out.write((char*)output.data(), (std::streamsize)output.size());
-            if (!out) { out.close(); std::remove(outName.c_str()); return JNI_FALSE; }
-        }
-        out.close();
-        if (!out) { std::remove(outName.c_str()); return JNI_FALSE; }
-        return JNI_TRUE;
-    } catch (...) { std::remove(outName.c_str()); return JNI_FALSE; }
+        return starforge::warpRgbPpm16File(inName, outName, t, cropX, cropY, outputWidth, outputHeight)
+            ? JNI_TRUE : JNI_FALSE;
+    } catch (...) {
+        std::remove(outName.c_str());
+        return JNI_FALSE;
+    }
 }
