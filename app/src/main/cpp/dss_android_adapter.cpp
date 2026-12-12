@@ -56,22 +56,59 @@ std::string jstr(JNIEnv* e,jstring s) {
 struct Star { double x,y,flux; };
 double median(std::vector<double> v) { if(v.empty()) return 0.0; std::sort(v.begin(),v.end()); const size_t n=v.size(); return n%2 ? v[n/2] : (v[n/2-1]+v[n/2])*0.5; }
 std::vector<Star> detect(const Pgm16& im, double threshold, int limit) {
-    std::vector<Star> out; if(im.w<7||im.h<7) return out;
-    for(int y=3;y<im.h-3;y++) for(int x=3;x<im.w-3;x++) {
-        const uint16_t v=im.p[(size_t)y*im.w+x]; if(v<threshold) continue;
-        bool peak=true;
-        for(int yy=-2;yy<=2&&peak;yy++) for(int xx=-2;xx<=2;xx++)
-            if((xx||yy) && im.p[(size_t)(y+yy)*im.w+(x+xx)]>v){peak=false;break;}
-        if(!peak) continue;
-        double sx=0,sy=0,sw=0;
-        for(int yy=-2;yy<=2;yy++) for(int xx=-2;xx<=2;xx++){
-            double q=std::max(0.0,(double)im.p[(size_t)(y+yy)*im.w+(x+xx)]-threshold*0.5);
-            sx+=(x+xx)*q; sy+=(y+yy)*q; sw+=q;
+    std::vector<Star> out;
+    if (im.w < 7 || im.h < 7 || im.p.empty()) return out;
+
+    // Estimate the image background from a deterministic sparse sample.
+    // This keeps star detection usable when the sky pedestal changes between frames.
+    std::vector<uint16_t> background;
+    background.reserve(im.p.size() / 16 + 1);
+    for (size_t i = 0; i < im.p.size(); i += 16) background.push_back(im.p[i]);
+    auto middle = background.begin() + background.size() / 2;
+    std::nth_element(background.begin(), middle, background.end());
+    const double cut = std::max(threshold, static_cast<double>(*middle) + threshold * 0.35);
+
+    for (int y = 3; y < im.h - 3; ++y) {
+        for (int x = 3; x < im.w - 3; ++x) {
+            const size_t center = static_cast<size_t>(y) * im.w + x;
+            const uint16_t value = im.p[center];
+            if (value < cut) continue;
+
+            // 8-neighbour peak test with deterministic tie-breaking prevents
+            // flat-topped noise peaks from being counted as several stars.
+            bool peak = true;
+            for (int yy = -1; yy <= 1 && peak; ++yy) {
+                for (int xx = -1; xx <= 1; ++xx) {
+                    if (xx == 0 && yy == 0) continue;
+                    const size_t neighbor = static_cast<size_t>(y + yy) * im.w + (x + xx);
+                    const uint16_t other = im.p[neighbor];
+                    if (other > value || (other == value && neighbor < center)) {
+                        peak = false;
+                        break;
+                    }
+                }
+            }
+            if (!peak) continue;
+
+            double sx = 0.0, sy = 0.0, weight = 0.0;
+            for (int yy = -2; yy <= 2; ++yy) {
+                for (int xx = -2; xx <= 2; ++xx) {
+                    const double q = std::max(
+                        0.0,
+                        static_cast<double>(im.p[static_cast<size_t>(y + yy) * im.w + (x + xx)]) - cut * 0.5
+                    );
+                    sx += (x + xx) * q;
+                    sy += (y + yy) * q;
+                    weight += q;
+                }
+            }
+            if (weight > 0.0) out.push_back({sx / weight, sy / weight, weight});
         }
-        if(sw>0) out.push_back({sx/sw,sy/sw,sw});
     }
-    std::sort(out.begin(),out.end(),[](const Star&a,const Star&b){return a.flux>b.flux;});
-    if((int)out.size()>limit) out.resize((size_t)limit);
+    std::sort(out.begin(), out.end(), [](const Star& a, const Star& b) {
+        return a.flux > b.flux;
+    });
+    if (static_cast<int>(out.size()) > limit) out.resize(static_cast<size_t>(limit));
     return out;
 }
 }
