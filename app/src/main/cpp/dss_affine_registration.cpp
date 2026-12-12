@@ -9,6 +9,9 @@
 #include <vector>
 #include <unordered_map>
 #include "affine_fit.h"
+#include <skyshot/detect.hpp>
+#include <atomic>
+#include <chrono>
 
 namespace {
 struct Image { int w=0,h=0; std::vector<uint16_t> p; };
@@ -26,31 +29,25 @@ bool readPgm(const std::string& path, Image& im) {
  else{std::vector<uint8_t>b(n*2);if(!f.read((char*)b.data(),(std::streamsize)b.size()))return false;for(size_t i=0;i<n;i++)im.p[i]=(uint16_t)((((unsigned)b[2*i]<<8)|b[2*i+1])*65535u/(unsigned)maxv);}
  return true;
 }
-std::vector<Star> stars(const Image& im,double threshold,int limit){
- std::vector<Star> out; std::vector<uint16_t> sample; sample.reserve(im.p.size()/16);
- for(size_t i=0;i<im.p.size();i+=16)sample.push_back(im.p[i]);
- if(sample.empty())return out; auto mid=sample.begin()+sample.size()/2;std::nth_element(sample.begin(),mid,sample.end());
- const double cut=std::max(threshold,(double)*mid+threshold*0.35);
- // 8-neighbour peak test avoids the previous 5x5 comparison for every pixel.
- // A deterministic tie-break prevents flat-topped noise from producing duplicate stars.
- for(int y=3;y<im.h-3;y++)for(int x=3;x<im.w-3;x++){
-  const size_t center=(size_t)y*im.w+x;
-  const uint16_t v=im.p[center];if(v<cut)continue;bool peak=true;
-  for(int yy=-1;yy<=1&&peak;yy++)for(int xx=-1;xx<=1;xx++){
-   if(xx==0&&yy==0)continue;
-   const size_t ni=(size_t)(y+yy)*im.w+(size_t)(x+xx);
-   const uint16_t nv=im.p[ni];
-   if(nv>v||(nv==v&&ni<center)){peak=false;break;}
-  }
-  if(!peak)continue;double sx=0,sy=0,sw=0;
-  for(int yy=-2;yy<=2;yy++)for(int xx=-2;xx<=2;xx++){
-   const double q=std::max(0.0,(double)im.p[(size_t)(y+yy)*im.w+x+xx]-cut*0.5);
-   sx+=(x+xx)*q;sy+=(y+yy)*q;sw+=q;
-  }
-  if(sw>0)out.push_back({sx/sw,sy/sw,sw});
+std::vector<Star> stars(const Image& im,double /*threshold*/,int limit){
+ // Use the same upstream Skyshot detector dependency that current DSS uses in
+ // its astrometric pipeline instead of STARFORGE's former local-maximum detector.
+ skyshot::image_io::GrayImage gray;
+ gray.width=static_cast<uint32_t>(im.w);
+ gray.height=static_cast<uint32_t>(im.h);
+ gray.pixels.resize(im.p.size());
+ for(size_t i=0;i<im.p.size();++i) gray.pixels[i]=static_cast<float>(im.p[i]);
+ std::atomic<bool> cancel{false};
+ const auto deadline=std::chrono::steady_clock::now()+std::chrono::seconds(8);
+ const auto field=skyshot::detect::detect(gray,cancel,deadline);
+ std::vector<Star> out;
+ out.reserve(std::min(field.stars.size(),static_cast<size_t>(std::max(limit,0))));
+ for(const auto& detected:field.stars){
+  out.push_back({detected.x,detected.y,detected.flux});
  }
  std::sort(out.begin(),out.end(),[](const Star&a,const Star&b){return a.flux>b.flux;});
- if((int)out.size()>limit)out.resize((size_t)limit);return out;
+ if(static_cast<int>(out.size())>limit)out.resize(static_cast<size_t>(limit));
+ return out;
 }
 using Pair = starforge::registration::Pair;
 double medianValue(std::vector<double>& values) {
