@@ -503,7 +503,11 @@ Java_org_starforge_android_DssNativeBridge_warpRgbPpm16(
             std::vector<std::uint16_t> decoded(rowSamples);
             for (std::size_t i = 0; i < rowSamples; ++i)
                 decoded[i] = (std::uint16_t)(((unsigned)raw[i*2] << 8) | raw[i*2+1]);
-            if (cache.size() >= 8) cache.erase(cache.begin());
+            if (cache.size() >= 8) {
+                auto victim = cache.begin();
+                while (victim != cache.end() && (victim->first == y || victim->first == y + 1)) ++victim;
+                if (victim != cache.end()) cache.erase(victim);
+            }
             return &cache.emplace(y, std::move(decoded)).first->second;
         };
         std::ofstream out(outName, std::ios::binary | std::ios::trunc);
