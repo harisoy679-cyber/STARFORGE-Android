@@ -6,6 +6,11 @@ on:
     branches: [ main ]
     paths:
       - "*.zip"
+      - "app/**"
+      - "docs/**"
+      - "build.gradle.kts"
+      - "settings.gradle.kts"
+      - "gradle.properties"
       - ".github/workflows/unpack-starter.yml"
   workflow_dispatch:
 
