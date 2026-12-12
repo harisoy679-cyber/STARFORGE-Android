@@ -4,6 +4,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 
 namespace starforge {
 
@@ -15,6 +16,19 @@ inline bool medianFromHistogram16(
     double& result
 ) {
     if (total == 0) return false;
+
+    // Validate the complete histogram before locating the median. The
+    // cumulative count at the median is normally smaller than total, so it
+    // must not be used as a check that all histogram bins were counted.
+    std::uint64_t histogramTotal = 0;
+    for (const std::uint64_t count : histogram) {
+        if (count > std::numeric_limits<std::uint64_t>::max() - histogramTotal) {
+            return false;
+        }
+        histogramTotal += count;
+    }
+    if (histogramTotal != total) return false;
+
     const std::uint64_t lowerTarget = (total - 1) / 2;
     const std::uint64_t upperTarget = total / 2;
     std::uint64_t cumulative = 0;
@@ -32,7 +46,7 @@ inline bool medianFromHistogram16(
             break;
         }
     }
-    if (!haveLower || !haveUpper || cumulative < total) return false;
+    if (!haveLower || !haveUpper) return false;
     result = (static_cast<double>(lower) + static_cast<double>(upper)) * 0.5;
     return true;
 }
