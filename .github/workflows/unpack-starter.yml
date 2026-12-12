@@ -16,6 +16,7 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
+
     env:
       ANDROID_HOME: /usr/local/lib/android/sdk
 
@@ -28,6 +29,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+
           ZIP_FILE="$(find . -maxdepth 1 -type f -name 'STARFORGE-Android-Update-*.zip' -print | sort -V | tail -n 1)"
 
           if [ -z "$ZIP_FILE" ]; then
@@ -44,15 +46,20 @@ jobs:
       - name: Extract project ZIP
         env:
           ZIP_FILE: ${{ steps.archive.outputs.zip_file }}
+        shell: bash
         run: |
           set -euo pipefail
 
           mkdir -p "$RUNNER_TEMP/starforge"
 
-          # Simpan NativeBridge.kt asli dari repository
+          # Simpan file Kotlin asli dari repository
           cp app/src/main/java/org/starforge/android/NativeBridge.kt \
             "$RUNNER_TEMP/NativeBridge.kt"
 
+          cp app/src/main/java/org/starforge/android/MainActivity.kt \
+            "$RUNNER_TEMP/MainActivity.kt"
+
+          # Ekstrak ZIP yang diunggah
           unzip -q "$ZIP_FILE" -d "$RUNNER_TEMP/starforge"
 
           SETTINGS_FILE="$(find "$RUNNER_TEMP/starforge" -name settings.gradle.kts -print -quit)"
@@ -64,21 +71,27 @@ jobs:
 
           PROJECT_DIR="$(dirname "$SETTINGS_FILE")"
 
+          # Salin isi proyek dari ZIP
           rsync -a \
             --exclude='.git/' \
             --exclude='*.zip' \
             "$PROJECT_DIR/" "$GITHUB_WORKSPACE/"
 
-          # Pulihkan NativeBridge.kt agar tidak tertimpa ZIP lama
+          # Pulihkan kedua file Kotlin yang kompatibel
           mkdir -p app/src/main/java/org/starforge/android
 
           cp "$RUNNER_TEMP/NativeBridge.kt" \
             app/src/main/java/org/starforge/android/NativeBridge.kt
 
+          cp "$RUNNER_TEMP/MainActivity.kt" \
+            app/src/main/java/org/starforge/android/MainActivity.kt
+
+          # Periksa struktur proyek
           test -f settings.gradle.kts
           test -f app/build.gradle.kts
           test -f app/src/main/AndroidManifest.xml
           test -f app/src/main/java/org/starforge/android/NativeBridge.kt
+          test -f app/src/main/java/org/starforge/android/MainActivity.kt
 
       - name: Set up Java 17
         uses: actions/setup-java@v4
