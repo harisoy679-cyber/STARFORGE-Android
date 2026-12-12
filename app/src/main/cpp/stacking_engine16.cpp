@@ -1,4 +1,3 @@
-
 #include "stacking_engine16.h"
 
 #include <algorithm>
@@ -9,96 +8,68 @@
 
 namespace starforge {
 
-static double average16(const std::vector<double>& values) {
-    if (values.empty()) return 0.0;
-
-    double sum = 0.0;
-    for (double value : values) sum += value;
-
-    return sum / static_cast<double>(values.size());
-}
-
-// Median cepat menggunakan nth_element.
-static double median16(std::vector<double>& values) {
-    if (values.empty()) return 0.0;
-
+template <typename T>
+static std::uint64_t medianTwice(std::vector<T>& values) {
+    if (values.empty()) return 0;
     const std::size_t middle = values.size() / 2;
-
-    std::nth_element(
-        values.begin(),
-        values.begin() + middle,
-        values.end()
-    );
-
-    const double upper = values[middle];
-
-    if (values.size() % 2 == 0) {
-        const double lower = *std::max_element(
-            values.begin(),
-            values.begin() + middle
-        );
-
-        return (lower + upper) / 2.0;
-    }
-
-    return upper;
+    std::nth_element(values.begin(), values.begin() + middle, values.end());
+    const std::uint64_t upper = values[middle];
+    if (values.size() % 2 != 0) return upper * 2U;
+    const std::uint64_t lower = *std::max_element(values.begin(), values.begin() + middle);
+    return lower + upper;
 }
 
-// Buffer digunakan kembali untuk mengurangi alokasi memori.
+static double average16(const std::vector<std::uint16_t>& values) {
+    if (values.empty()) return 0.0;
+    std::uint64_t sum = 0;
+    for (const std::uint16_t value : values) sum += value;
+    return static_cast<double>(sum) / static_cast<double>(values.size());
+}
+
 static double sigma16(
-    const std::vector<double>& values,
-    std::vector<double>& work,
-    std::vector<double>& deviations,
-    std::vector<double>& filtered
+    const std::vector<std::uint16_t>& values,
+    std::vector<std::uint16_t>& work,
+    std::vector<std::uint32_t>& deviations,
+    std::vector<std::uint16_t>& filtered
 ) {
     if (values.empty()) return 0.0;
     if (values.size() < 3) return average16(values);
-
     work.assign(values.begin(), values.end());
 
     for (int iteration = 0; iteration < 3; ++iteration) {
         if (work.size() < 3) break;
-
-        const double center = median16(work);
-
+        const std::uint64_t center2 = medianTwice(work);
         deviations.clear();
-
-        for (double value : work) {
-            deviations.push_back(std::abs(value - center));
+        for (const std::uint16_t value : work) {
+            const std::uint64_t value2 = static_cast<std::uint64_t>(value) * 2U;
+            deviations.push_back(static_cast<std::uint32_t>(
+                value2 > center2 ? value2 - center2 : center2 - value2));
         }
 
-        const double mad = median16(deviations);
-
+        const std::uint64_t mad4 = medianTwice(deviations);
         filtered.clear();
-
-        if (mad < 0.000001) {
-            for (double value : work) {
-                if (std::abs(value - center) < 0.000001) {
+        if (mad4 == 0) {
+            for (const std::uint16_t value : work) {
+                if (static_cast<std::uint64_t>(value) * 2U == center2) {
                     filtered.push_back(value);
                 }
             }
-
-            if (filtered.empty()) return center;
-
+            if (filtered.empty()) return static_cast<double>(center2) * 0.5;
             work.assign(filtered.begin(), filtered.end());
             break;
         }
 
-        const double threshold = 3.0 * 1.4826 * mad;
-
-        for (double value : work) {
-            if (std::abs(value - center) <= threshold) {
-                filtered.push_back(value);
-            }
+        const double threshold2 = 2.2239 * static_cast<double>(mad4);
+        for (const std::uint16_t value : work) {
+            const std::uint64_t value2 = static_cast<std::uint64_t>(value) * 2U;
+            const std::uint64_t deviation2 = value2 > center2
+                ? value2 - center2 : center2 - value2;
+            if (static_cast<double>(deviation2) <= threshold2) filtered.push_back(value);
         }
-
-        if (filtered.empty()) return center;
-
+        if (filtered.empty()) return static_cast<double>(center2) * 0.5;
         if (filtered.size() == work.size()) break;
-
         work.assign(filtered.begin(), filtered.end());
     }
-
     return average16(work);
 }
 
@@ -108,17 +79,10 @@ bool stackRgbFrames16(
     int method,
     std::uint16_t* output
 ) {
-    if (frames.size() < 2 || pixelCount == 0 || output == nullptr) {
-        return false;
-    }
-
+    if (frames.size() < 2 || pixelCount == 0 || output == nullptr) return false;
     if (method < 0 || method > 2) return false;
+    for (const auto* frame : frames) if (frame == nullptr) return false;
 
-    for (const auto* frame : frames) {
-        if (frame == nullptr) return false;
-    }
-
-    // Fast paths avoid floating-point vectors and repeated allocations.
     if (method == 0) {
         for (std::size_t pixel = 0; pixel < pixelCount; ++pixel) {
             for (std::size_t channel = 0; channel < 3; ++channel) {
@@ -131,6 +95,7 @@ bool stackRgbFrames16(
         }
         return true;
     }
+
     if (method == 1) {
         std::vector<std::uint16_t> samples;
         samples.reserve(frames.size());
@@ -151,7 +116,9 @@ bool stackRgbFrames16(
         }
         return true;
     }
-    std::vector<double> samples, work, deviations, filtered;
+
+    std::vector<std::uint16_t> samples, work, filtered;
+    std::vector<std::uint32_t> deviations;
     samples.reserve(frames.size());
     work.reserve(frames.size());
     deviations.reserve(frames.size());
@@ -169,4 +136,4 @@ bool stackRgbFrames16(
     return true;
 }
 
-}
+} // namespace starforge
