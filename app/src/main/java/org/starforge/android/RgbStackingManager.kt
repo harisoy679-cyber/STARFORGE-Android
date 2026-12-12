@@ -8,6 +8,7 @@ object RgbStackingManager {
     const val METHOD_AVERAGE = 0
     const val METHOD_MEDIAN = 1
     const val METHOD_SIGMA_CLIPPING = 2
+    const val METHOD_KAPPA_SIGMA_CLIPPING = 3
 
     /**
      * Stack multiple RGB PPM files.
