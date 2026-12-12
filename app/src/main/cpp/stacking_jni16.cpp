@@ -390,8 +390,10 @@ Java_org_starforge_android_DssNativeBridge_calibrateRgbPpm16(
         if(hf){
             struct stat fi{}, bi{};
             if(::stat(flatName.c_str(),&fi)==0 && ::stat(biasName.c_str(),&bi)==0){
-                flatSize=(long long)fi.st_size; flatTime=(long long)fi.st_mtime;
-                biasSize=(long long)bi.st_size; biasTime=(long long)bi.st_mtime;
+                flatSize=(long long)fi.st_size;
+                flatTime=(long long)fi.st_mtim.tv_sec * 1000000000LL + fi.st_mtim.tv_nsec;
+                biasSize=(long long)bi.st_size;
+                biasTime=(long long)bi.st_mtim.tv_sec * 1000000000LL + bi.st_mtim.tv_nsec;
                 std::lock_guard<std::mutex> lock(flatCacheMutex);
                 if(flatCache.valid && flatCache.flat==flatName && flatCache.bias==biasName &&
                    flatCache.fs==flatSize && flatCache.fm==flatTime &&
