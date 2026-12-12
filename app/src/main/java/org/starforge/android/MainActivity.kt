@@ -35,6 +35,7 @@ class MainActivity : Activity() {
         FrameType.values().associateWith { mutableListOf<Uri>() }
 
     private val frameLists = mutableMapOf<FrameType, LinearLayout>()
+    private val frameListScrolls = mutableMapOf<FrameType, ScrollView>()
     private val frameCounts = mutableMapOf<FrameType, TextView>()
 
     private lateinit var totalCount: TextView
@@ -479,10 +480,30 @@ class MainActivity : Activity() {
         val list = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
         }
-
         frameLists[type] = list
 
-        box.addView(list, margin(0, 8, 0, 8))
+        // Keep each frame category compact; long lists scroll inside the card.
+        val listScroll = ScrollView(this).apply {
+            isFillViewport = false
+            isVerticalScrollBarEnabled = true
+            overScrollMode = android.view.View.OVER_SCROLL_IF_CONTENT_SCROLLS
+            addView(list)
+            setOnTouchListener { view, event ->
+                when (event.actionMasked) {
+                    android.view.MotionEvent.ACTION_DOWN,
+                    android.view.MotionEvent.ACTION_MOVE ->
+                        view.parent?.requestDisallowInterceptTouchEvent(true)
+                    android.view.MotionEvent.ACTION_UP,
+                    android.view.MotionEvent.ACTION_CANCEL ->
+                        view.parent?.requestDisallowInterceptTouchEvent(false)
+                }
+                false
+            }
+        }
+        frameListScrolls[type] = listScroll
+        box.addView(listScroll, margin(0, 8, 0, 8).apply {
+            height = 0
+        })
 
         val button = actionButton("+ Add ${type.title} frames", accent)
 
@@ -640,6 +661,11 @@ class MainActivity : Activity() {
 
         container.removeAllViews()
         frameCounts[type]?.text = "${list.size} files"
+        frameListScrolls[type]?.layoutParams?.let { params ->
+            // Show up to three rows; extra frames stay accessible in this small pane.
+            params.height = dp(minOf(list.size, 3) * 40)
+            frameListScrolls[type]?.layoutParams = params
+        }
 
         list.forEachIndexed { index, uri ->
             val row = LinearLayout(this).apply {
