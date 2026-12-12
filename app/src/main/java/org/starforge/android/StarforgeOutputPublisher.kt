@@ -66,7 +66,29 @@ object StarforgeOutputPublisher {
             val ready = ContentValues().apply {
                 put(MediaStore.MediaColumns.IS_PENDING, 0)
             }
-            resolver.update(destination, ready, null, null)
+            val updated = resolver.update(destination, ready, null, null)
+            if (updated != 1) {
+                throw IOException("File tersalin tetapi gagal dipublikasikan ke folder Pictures/STARFORGE")
+            }
+            val verification = resolver.query(
+                destination,
+                arrayOf(MediaStore.MediaColumns.SIZE, MediaStore.MediaColumns.IS_PENDING),
+                null,
+                null,
+                null
+            )?.use { cursor ->
+                if (!cursor.moveToFirst()) null else {
+                    val sizeIndex = cursor.getColumnIndex(MediaStore.MediaColumns.SIZE)
+                    val pendingIndex = cursor.getColumnIndex(MediaStore.MediaColumns.IS_PENDING)
+                    Pair(
+                        if (sizeIndex >= 0) cursor.getLong(sizeIndex) else -1L,
+                        if (pendingIndex >= 0) cursor.getInt(pendingIndex) else 1
+                    )
+                }
+            }
+            if (verification == null || verification.first != source.length() || verification.second != 0) {
+                throw IOException("Verifikasi hasil gagal: ukuran atau status publikasi tidak sesuai")
+            }
             return destination
         } catch (error: Exception) {
             resolver.delete(destination, null, null)
