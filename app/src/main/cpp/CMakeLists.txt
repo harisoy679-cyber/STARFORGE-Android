@@ -50,6 +50,30 @@ endif()
 string(REPLACE "${SKYSHOT_FROM_CHARS_BLOCK}" "${SKYSHOT_STRTOD_BLOCK}" SKYSHOT_COMMON_CONTENT "${SKYSHOT_COMMON_CONTENT}")
 file(WRITE "${SKYSHOT_COMMON_CPP}" "${SKYSHOT_COMMON_CONTENT}")
 
+# Skyshot's JSON parser also uses floating-point from_chars, unavailable in
+# Android NDK r27 libc++. Its tokenizer validates JSON number grammar first,
+# so strtod plus an end-pointer check is a safe portable conversion.
+set(SKYSHOT_JSON_CPP "${skyshot_SOURCE_DIR}/cpp/src/json.cpp")
+file(READ "${SKYSHOT_JSON_CPP}" SKYSHOT_JSON_CONTENT)
+set(SKYSHOT_JSON_FROM_CHARS [=[
+    auto r = std::from_chars(num.data(), num.data() + num.size(), d);
+    if (r.ec == std::errc::result_out_of_range) fail("number out of range");
+    if (r.ec != std::errc()) fail("invalid number");
+]=])
+set(SKYSHOT_JSON_STRTOD [=[
+    std::string numString(num);
+    char* parseEnd = nullptr;
+    double d = std::strtod(numString.c_str(), &parseEnd);
+    if (parseEnd != numString.c_str() + numString.size()) fail("invalid number");
+    if (!std::isfinite(d)) fail("number out of range");
+]=])
+string(FIND "${SKYSHOT_JSON_CONTENT}" "${SKYSHOT_JSON_FROM_CHARS}" SKYSHOT_JSON_FROM_CHARS_OFFSET)
+if(SKYSHOT_JSON_FROM_CHARS_OFFSET EQUAL -1)
+    message(FATAL_ERROR "Skyshot JSON floating parser compatibility patch no longer matches pinned upstream source")
+endif()
+string(REPLACE "${SKYSHOT_JSON_FROM_CHARS}" "${SKYSHOT_JSON_STRTOD}" SKYSHOT_JSON_CONTENT "${SKYSHOT_JSON_CONTENT}")
+file(WRITE "${SKYSHOT_JSON_CPP}" "${SKYSHOT_JSON_CONTENT}")
+
 add_subdirectory("${skyshot_SOURCE_DIR}/cpp" "${skyshot_BINARY_DIR}/cpp")
 
 set(LIBRAW_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/third_party/libraw")
