@@ -49,6 +49,10 @@ jobs:
 
           mkdir -p "$RUNNER_TEMP/starforge"
 
+          # Simpan NativeBridge.kt asli dari repository
+          cp app/src/main/java/org/starforge/android/NativeBridge.kt \
+            "$RUNNER_TEMP/NativeBridge.kt"
+
           unzip -q "$ZIP_FILE" -d "$RUNNER_TEMP/starforge"
 
           SETTINGS_FILE="$(find "$RUNNER_TEMP/starforge" -name settings.gradle.kts -print -quit)"
@@ -65,9 +69,16 @@ jobs:
             --exclude='*.zip' \
             "$PROJECT_DIR/" "$GITHUB_WORKSPACE/"
 
+          # Pulihkan NativeBridge.kt agar tidak tertimpa ZIP lama
+          mkdir -p app/src/main/java/org/starforge/android
+
+          cp "$RUNNER_TEMP/NativeBridge.kt" \
+            app/src/main/java/org/starforge/android/NativeBridge.kt
+
           test -f settings.gradle.kts
           test -f app/build.gradle.kts
           test -f app/src/main/AndroidManifest.xml
+          test -f app/src/main/java/org/starforge/android/NativeBridge.kt
 
       - name: Set up Java 17
         uses: actions/setup-java@v4
