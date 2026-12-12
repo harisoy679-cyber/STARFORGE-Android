@@ -8,6 +8,7 @@ on:
     paths:
       - "*.zip"
       - "app/**"
+      - "tests/**"
       - "docs/**"
       - "build.gradle.kts"
       - "settings.gradle.kts"
@@ -255,7 +256,14 @@ jobs:
 
           echo "LibRaw berhasil dibangun."
 
-      # 8. Build APK
+      # 8. Uji native stacking engine sebelum membuat APK
+      - name: Run native stacking regression tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash tests/native/run.sh
+
+      # 9. Build APK
       - name: Build STARFORGE APK
         shell: bash
         run: |
@@ -265,7 +273,7 @@ jobs:
             --no-daemon \
             --stacktrace
 
-      # 9. Pastikan APK tersedia
+      # 10. Pastikan APK tersedia
       - name: Verify APK
         shell: bash
         run: |
@@ -281,7 +289,7 @@ jobs:
 
           echo "APK berhasil dibuat: $APK"
 
-      # 10. Buat ZIP source terbaru
+      # 11. Buat ZIP source terbaru
       - name: Package STARFORGE source ZIP
         shell: bash
         run: |
@@ -302,7 +310,7 @@ jobs:
 
           echo "Source ZIP berhasil dibuat."
 
-      # 11. Upload APK
+      # 12. Upload APK
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
@@ -311,7 +319,7 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-      # 12. Upload ZIP source
+      # 13. Upload ZIP source
       - name: Upload source ZIP
         uses: actions/upload-artifact@v4
         with:
