@@ -9,6 +9,7 @@ object RgbStackingManager {
     const val METHOD_MEDIAN = 1
     const val METHOD_SIGMA_CLIPPING = 2
     const val METHOD_KAPPA_SIGMA_CLIPPING = 3
+    const val METHOD_MEDIAN_KAPPA_SIGMA_CLIPPING = 4
 
     /**
      * Stack multiple RGB PPM files.
@@ -27,7 +28,7 @@ object RgbStackingManager {
             return "ERROR|Minimal dua foto diperlukan"
         }
 
-        if (method !in METHOD_AVERAGE..METHOD_SIGMA_CLIPPING) {
+        if (method !in METHOD_AVERAGE..METHOD_MEDIAN_KAPPA_SIGMA_CLIPPING) {
             return "ERROR|Metode stacking tidak valid"
         }
 
