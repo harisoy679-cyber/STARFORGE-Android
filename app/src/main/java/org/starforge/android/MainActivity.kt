@@ -123,15 +123,13 @@ class MainActivity : Activity() {
         val (_, home) = page()
         val hero = card().apply {
             setPadding(dp(15), dp(14), dp(15), dp(14))
-            background = GradientDrawable(GradientDrawable.Orientation.TL_BR,
-                intArrayOf(Color.rgb(34, 57, 96), Color.rgb(19, 29, 51), Color.rgb(45, 35, 76)))
-                .apply { cornerRadius = dp(22).toFloat() }
+            background = rounded(panel, 16)
         }
         hero.addView(label("ASTROPHOTOGRAPHY  /  STACKING SESSION", 9f, accent, true))
-        hero.addView(label("Turn frames into\na deeper sky.", 28f, white, true), margin(0, 10, 0, 8))
+        hero.addView(label("Turn frames into\na deeper sky.", 28f, white, true), margin(0, 8, 0, 6))
         hero.addView(label("A focused workspace for RAW lights, calibration and high-bit-depth integration.", 11f, muted, false))
         totalCount = label("0 FRAMES LOADED", 11f, white, true)
-        hero.addView(totalCount, margin(0, 17, 0, 0))
+        hero.addView(totalCount, margin(0, 12, 0, 0))
         home.addView(hero, margin(0, 0, 0, 10))
 
         home.addView(sectionTitle("WORKSPACE"))
