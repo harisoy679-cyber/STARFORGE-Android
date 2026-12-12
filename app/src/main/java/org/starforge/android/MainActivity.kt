@@ -98,6 +98,43 @@ class MainActivity : Activity() {
             setPadding(dp(16), dp(4), dp(16), dp(8))
         }
         val pageViews = mutableListOf<ScrollView>()
+        var navBar: LinearLayout? = null
+        var selectedPage = 0
+        fun navigateTo(index: Int) {
+            showPage(index, pageViews)
+            selectedPage = index
+            navBar?.let { bar ->
+                for (i in 0 until bar.childCount) {
+                    val item = bar.getChildAt(i) as? TextView ?: continue
+                    item.setTextColor(if (i == index) white else muted)
+                    item.background = rounded(if (i == index) Color.rgb(48, 51, 61) else Color.TRANSPARENT, 9)
+                }
+            }
+        }
+        fun pageHeading(title: String, subtitle: String): LinearLayout {
+            val heading = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(0, 0, 0, dp(14))
+            }
+            val back = TextView(this).apply {
+                text = "‹"
+                textSize = 31f
+                gravity = Gravity.CENTER
+                setTextColor(white)
+                background = rounded(Color.rgb(39, 42, 52), 11)
+                contentDescription = "Kembali ke Home"
+                isClickable = true
+                isFocusable = true
+                setOnClickListener { navigateTo(0) }
+            }
+            heading.addView(back, LinearLayout.LayoutParams(dp(42), dp(42)).apply { marginEnd = dp(12) })
+            val copy = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+            copy.addView(label(title, 20f, white, true))
+            copy.addView(label(subtitle, 11f, muted, false), margin(0, 3, 0, 0))
+            heading.addView(copy, LinearLayout.LayoutParams(0, -2, 1f))
+            return heading
+        }
         fun page(): LinearLayout {
             val body = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
@@ -165,7 +202,7 @@ class MainActivity : Activity() {
         sessionHeader.addView(label("LIBRARY  ›", 10f, accent, true).apply {
             setPadding(dp(10), dp(8), dp(10), dp(8))
             background = rounded(Color.rgb(39, 42, 52), 9)
-            setOnClickListener { showPage(1, pageViews) }
+            setOnClickListener { navigateTo(1) }
         })
         session.addView(sessionHeader)
         session.addView(label("Light · Dark · Flat · Bias", 10f, muted, false), margin(0, 8, 0, 0))
@@ -180,7 +217,7 @@ class MainActivity : Activity() {
                 background = rounded(Color.rgb(26, 29, 37), 14)
                 isClickable = true
                 isFocusable = true
-                setOnClickListener { showPage(pageIndex, pageViews) }
+                setOnClickListener { navigateTo(pageIndex) }
             }
             val glyph = label(icon, 20f, accent, true).apply {
                 gravity = Gravity.CENTER
@@ -207,8 +244,7 @@ class MainActivity : Activity() {
 
         // 1 — FRAME LIBRARY
         val framePage = page()
-        framePage.addView(label("Frame library", 21f, white, true))
-        framePage.addView(label("Build and organize the image set for one integration session.", 12f, muted, false), margin(0, 5, 0, 13))
+        framePage.addView(pageHeading("Frame Library", "Organize source and calibration frames"))
         val libraryIntro = card()
         libraryIntro.addView(label("SOURCE FRAME SET", 10f, accent, true))
         libraryIntro.addView(label("LIGHT frames are the main exposures. DARK, FLAT and BIAS frames are optional calibration data.", 11f, muted, false), margin(0, 6, 0, 0))
@@ -221,8 +257,7 @@ class MainActivity : Activity() {
 
         // 2 — PROCESSING STUDIO
         val processPage = page()
-        processPage.addView(label("Processing studio", 21f, white, true))
-        processPage.addView(label("Set the integration method and prepare the processing pipeline.", 12f, muted, false), margin(0, 5, 0, 13))
+        processPage.addView(pageHeading("Processing Studio", "Configure the stacking pipeline"))
         val pipeline = card()
         pipeline.addView(label("PROCESSING PIPELINE", 10f, accent, true))
         val pipelineRows = listOf(
@@ -289,8 +324,7 @@ class MainActivity : Activity() {
 
         // 3 — LIVE STACKING (separate destination, not embedded in processing).
         val livePage = page()
-        livePage.addView(label("Live stacking", 21f, white, true))
-        livePage.addView(label("Monitor the progressive integration of the imported LIGHT sequence.", 12f, muted, false), margin(0, 5, 0, 13))
+        livePage.addView(pageHeading("Live Stacking", "Monitor progressive integration"))
         val liveOverview = card()
         liveOverview.addView(label("LIVE INTEGRATION", 10f, accent, true))
         liveOverview.addView(label("Progressive frame registration", 15f, white, true), margin(0, 6, 0, 0))
@@ -321,8 +355,7 @@ class MainActivity : Activity() {
 
         // 4 — SETTINGS & DIAGNOSTICS
         val settingsPage = page()
-        settingsPage.addView(label("Settings", 21f, white, true))
-        settingsPage.addView(label("Manage where integrations are saved and inspect source files.", 12f, muted, false), margin(0, 5, 0, 13))
+        settingsPage.addView(pageHeading("Settings", "Output destination and diagnostics"))
         val preferencesCard = card()
         preferencesCard.addView(label("WORKSPACE PREFERENCES", 10f, accent, true))
         preferencesCard.addView(label("STARFORGE keeps temporary processing data separate from exported results. Choose a permanent destination below.", 11f, muted, false), margin(0, 6, 0, 0))
@@ -374,22 +407,16 @@ class MainActivity : Activity() {
                 setTextColor(if (index == 0) white else muted)
                 setPadding(dp(3), dp(12), dp(3), dp(12))
                 background = rounded(if (index == 0) Color.rgb(48, 51, 61) else Color.TRANSPARENT, 9)
-                setOnClickListener {
-                    showPage(index, pageViews)
-                    for (i in navLabels.indices) {
-                        val child = nav.getChildAt(i) as TextView
-                        child.setTextColor(if (i == index) white else muted)
-                        child.background = rounded(if (i == index) Color.rgb(48, 51, 61) else Color.TRANSPARENT, 9)
-                    }
-                }
+                setOnClickListener { navigateTo(index) }
             }
             nav.addView(item, LinearLayout.LayoutParams(0, -2, 1f).apply {
                 setMargins(dp(2), 0, dp(2), 0)
             })
         }
+        navBar = nav
         root.addView(nav)
         setContentView(root)
-        showPage(0, pageViews)
+        navigateTo(0)
         updateOutputFolderStatus()
     }
 
