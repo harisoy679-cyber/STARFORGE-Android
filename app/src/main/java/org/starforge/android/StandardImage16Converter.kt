@@ -22,7 +22,8 @@ object StandardImage16Converter {
             val h = image.height
             if (w < 16 || h < 16) throw IllegalArgumentException("Resolusi gambar terlalu kecil")
             if (w.toLong() * h.toLong() > 80_000_000L) throw IllegalArgumentException("Gambar terlalu besar untuk memori perangkat")
-            output = File(context.cacheDir, "starforge_rgb16_${System.nanoTime()}.ppm")
+            // Use an atomically reserved unique file instead of a generated timestamp.
+            output = File.createTempFile("starforge_rgb16_", ".ppm", context.cacheDir)
             BufferedOutputStream(FileOutputStream(output), 1024 * 1024).use { out ->
                 out.write("P6\n$w $h\n65535\n".toByteArray(Charsets.US_ASCII))
                 val pixels = IntArray(w)
