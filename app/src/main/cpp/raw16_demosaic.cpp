@@ -56,6 +56,11 @@ Java_org_starforge_android_NativeBridge_demosaicRawToPpm16(
         processor.imgdata.params.use_auto_wb = 0;
         processor.imgdata.params.no_auto_bright = 1;
         processor.imgdata.params.user_qual = 3;
+        // Preserve linear sensor values for calibration and stacking.
+        processor.imgdata.params.gamm[0] = 1.0;
+        processor.imgdata.params.gamm[1] = 1.0;
+        processor.imgdata.params.bright = 1.0f;
+        processor.imgdata.params.highlight = 0;
 
         status = processor.dcraw_process();
         if (status != LIBRAW_SUCCESS) {
