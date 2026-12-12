@@ -182,7 +182,7 @@ class MainActivity : Activity() {
         val profile = card()
         profile.addView(label("INTEGRATION METHOD", 10f, accent, true))
         profile.addView(label("Choose how outliers and signal samples are combined.", 11f, muted, false), margin(0, 5, 0, 9))
-        val methods = listOf("Average", "Median", "Sigma Clipping", "Kappa-Sigma Clipping")
+        val methods = listOf("Average", "Median", "Sigma Clipping", "Kappa-Sigma Clipping", "Median Kappa-Sigma")
         stackingMethodSpinner = Spinner(this).apply {
             adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_item, methods).also {
                 it.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
@@ -194,6 +194,7 @@ class MainActivity : Activity() {
                         1 -> RgbStackingManager.METHOD_MEDIAN
                         2 -> RgbStackingManager.METHOD_SIGMA_CLIPPING
                         3 -> RgbStackingManager.METHOD_KAPPA_SIGMA_CLIPPING
+                        4 -> RgbStackingManager.METHOD_MEDIAN_KAPPA_SIGMA_CLIPPING
                         else -> RgbStackingManager.METHOD_AVERAGE
                     }
                 }
