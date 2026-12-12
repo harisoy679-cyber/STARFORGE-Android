@@ -110,9 +110,6 @@ object Starforge16StackingWorkflow {
     ): String {
         if (lightFrames.size < 2) return "ERROR|Minimal dua frame LIGHT diperlukan"
         if (method !in 0..2) return "ERROR|Metode stacking tidak valid"
-        if (flatFrames.isNotEmpty() && biasFrames.isEmpty())
-            return "ERROR|FLAT memerlukan frame BIAS untuk koreksi yang benar"
-
         val temporary = mutableListOf<File>()
         var failureMessage = ""
         fun convertAll(items: List<Uri>, label: String): List<File>? {
