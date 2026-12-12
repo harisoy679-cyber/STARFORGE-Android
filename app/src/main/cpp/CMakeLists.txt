@@ -100,6 +100,7 @@ add_library(starforge_native SHARED
     stacking_jni16.cpp
     dss_android_adapter.cpp
     dss_affine_registration.cpp
+    astro_postprocessing16.cpp
 )
 
 target_compile_features(starforge_native PRIVATE cxx_std_23)
