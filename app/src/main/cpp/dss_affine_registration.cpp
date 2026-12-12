@@ -78,7 +78,9 @@ Java_org_starforge_android_DssNativeBridge_registerAffine(JNIEnv* e,jobject,jstr
   struct stat info{};
   const bool haveStat=::stat(refPath.c_str(),&info)==0;
   const long long fileSize=haveStat?static_cast<long long>(info.st_size):-1;
-  const long long fileTime=haveStat?static_cast<long long>(info.st_mtime):0;
+  const long long fileTime=haveStat
+      ? static_cast<long long>(info.st_mtim.tv_sec) * 1000000000LL + info.st_mtim.tv_nsec
+      : 0;
   std::lock_guard<std::mutex> lock(referenceMutex);
   if(haveStat&&referenceCache.path==refPath&&referenceCache.size==fileSize&&
      referenceCache.mtime==fileTime&&referenceCache.w==a.w&&referenceCache.h==a.h&&
