@@ -218,7 +218,22 @@ class MainActivity : Activity() {
         processButton = actionButton("LEGACY DNG STACK", Color.rgb(43, 79, 117))
         processButton.setOnClickListener { startStacking() }
         engineCard.addView(processButton, margin(0, 8, 0, 0))
-        processPage.addView(engineCard)
+        processPage.addView(engineCard, margin(0, 0, 0, 12))
+
+        // LIVE STACKING — progressive preview from the imported LIGHT sequence.
+        val liveCard = card()
+        liveCard.addView(label("LIVE STACKING", 10f, Color.rgb(151, 225, 199), true))
+        liveCard.addView(label("Progressive sky preview", 16f, white, true), margin(0, 6, 0, 0))
+        liveCard.addView(
+            label("STARFORGE menyelaraskan frame LIGHT, lalu memperbarui preview secara bertahap saat jumlah frame yang digabung bertambah. Gunakan minimal dua frame.", 11f, muted, false),
+            margin(0, 5, 0, 0)
+        )
+        val liveStatus = label("Ready • menunggu frame LIGHT", 11f, Color.rgb(151, 225, 199), true)
+        liveCard.addView(liveStatus, margin(0, 10, 0, 0))
+        val liveButton = actionButton("START LIVE STACKING  ✦", Color.rgb(35, 103, 91))
+        liveButton.setOnClickListener { startLiveStacking(liveButton, liveStatus) }
+        liveCard.addView(liveButton, margin(0, 12, 0, 0))
+        processPage.addView(liveCard)
 
         // TOOLS / DIAGNOSTICS
         val (_, toolsPage) = page()
@@ -455,6 +470,67 @@ class MainActivity : Activity() {
                     },
                     Toast.LENGTH_LONG
                 ).show()
+            }
+        }
+    }
+
+    // --------------------------------------------------
+    // PROGRESSIVE LIVE STACKING
+    // --------------------------------------------------
+
+    private fun startLiveStacking(button: Button, status: TextView) {
+        val lightFrames = frames[FrameType.LIGHT].orEmpty().toList()
+        if (lightFrames.size < 2) {
+            Toast.makeText(this, "Import at least two LIGHT frames first.", Toast.LENGTH_LONG).show()
+            return
+        }
+        val method = selectedStackingMethod
+        if (method in RgbStackingManager.METHOD_SIGMA_CLIPPING..RgbStackingManager.METHOD_MEDIAN_KAPPA_SIGMA_CLIPPING &&
+            lightFrames.size < 3) {
+            Toast.makeText(this, "Sigma Clipping memerlukan minimal tiga frame.", Toast.LENGTH_LONG).show()
+            return
+        }
+
+        button.isEnabled = false
+        button.text = "LIVE STACKING..."
+        status.text = "Mempersiapkan registrasi bintang…"
+        LiveStackPreviewDialog.show(this)
+
+        inspectionExecutor.execute {
+            val result = Starforge16StackingWorkflow.process(
+                this@MainActivity,
+                lightFrames,
+                method,
+                frames[FrameType.DARK].orEmpty().toList(),
+                frames[FrameType.FLAT].orEmpty().toList(),
+                frames[FrameType.BIAS].orEmpty().toList(),
+                onProgress = { stage ->
+                    runOnUiThread {
+                        if (!isFinishing && !isDestroyed) status.text = stage
+                    }
+                },
+                onLivePreview = { preview, count, total ->
+                    LiveStackPreviewDialog.update(this@MainActivity, preview, count, total)
+                    runOnUiThread {
+                        if (!isFinishing && !isDestroyed) status.text = "Live preview • $count / $total frame"
+                    }
+                }
+            )
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                button.isEnabled = true
+                button.text = "START LIVE STACKING  ✦"
+                if (result.startsWith("OK|")) {
+                    status.text = "Live stack complete • ${lightFrames.size} source frames"
+                    LiveStackPreviewDialog.finish(this@MainActivity, "Integration complete • final 16-bit result ready")
+                    val outputPath = result.split("|").getOrNull(3)
+                    if (!outputPath.isNullOrBlank()) {
+                        Stack16PreviewDialog.show(this@MainActivity, File(outputPath))
+                    }
+                } else {
+                    status.text = result.removePrefix("ERROR|")
+                    LiveStackPreviewDialog.finish(this@MainActivity, "Stopped • ${result.removePrefix("ERROR|")}")
+                }
             }
         }
     }
