@@ -12,6 +12,7 @@ import android.provider.OpenableColumns
 import android.view.Gravity
 import android.widget.ArrayAdapter
 import android.widget.Button
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.Spinner
@@ -75,6 +76,14 @@ class MainActivity : Activity() {
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(20), dp(17), dp(20), dp(13))
         }
+        val logo = ImageView(this).apply {
+            setImageResource(R.drawable.starforge_logo)
+            contentDescription = "STARFORGE galaxy logo"
+            scaleType = ImageView.ScaleType.FIT_CENTER
+        }
+        header.addView(logo, LinearLayout.LayoutParams(dp(48), dp(48)).apply {
+            marginEnd = dp(11)
+        })
         val brand = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         brand.addView(label("STARFORGE", 25f, white, true))
         brand.addView(label("DEEP-SKY PROCESSING STATION", 9f, accent, true), margin(0, 2, 0, 0))
