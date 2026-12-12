@@ -407,12 +407,13 @@ class MainActivity : Activity() {
                 method,
                 frames[FrameType.DARK].orEmpty().toList(),
                 frames[FrameType.FLAT].orEmpty().toList(),
-                frames[FrameType.BIAS].orEmpty().toList()
-            ) { stage ->
-                runOnUiThread {
-                    if (!isFinishing && !isDestroyed) inspectionStatus.text = stage
+                frames[FrameType.BIAS].orEmpty().toList(),
+                onProgress = { stage ->
+                    runOnUiThread {
+                        if (!isFinishing && !isDestroyed) inspectionStatus.text = stage
+                    }
                 }
-            }
+            )
 
             runOnUiThread {
                 if (isFinishing || isDestroyed) {
