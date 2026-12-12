@@ -60,3 +60,8 @@ The workflow `.github/workflows/unpack-starter.yml` runs native regression tests
 DSS source is distributed under the BSD 3-Clause License. See [LICENSE-DSS.txt](licenses/LICENSE-DSS.txt). Retain upstream copyright notices and license text in source and binary distributions. Every bundled dependency must retain and satisfy its own license; DSS's license does not relicense third-party dependencies.
 
 STARFORGE is an independent project and is not an official DeepSkyStacker product. Do not imply DSS endorsement.
+
+
+## Public export workflow
+
+After a successful 16-bit integration, STARFORGE can publish the lossless TIFF or FITS result to `Downloads/STARFORGE` on Android 10 and newer. The app writes the completed file through MediaStore and only clears the pending state after the copy succeeds; failed copies are removed rather than left as incomplete downloads.
