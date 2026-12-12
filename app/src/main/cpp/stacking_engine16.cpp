@@ -99,7 +99,7 @@ static double sigma16(
             break;
         }
 
-        const double threshold2 = 3.7065 * static_cast<double>(mad4);
+        const double threshold2 = 3.7065 * static_cast<double>(mad4) * 0.5;
         for (const std::uint16_t value : work) {
             const std::uint64_t value2 = static_cast<std::uint64_t>(value) * 2U;
             const std::uint64_t deviation2 = value2 > center2
