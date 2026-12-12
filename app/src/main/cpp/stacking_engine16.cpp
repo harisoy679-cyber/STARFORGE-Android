@@ -4,6 +4,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <thread>
 #include <vector>
 
 namespace starforge {
@@ -49,11 +50,7 @@ static double sigma16(
         const std::uint64_t mad4 = medianTwice(deviations);
         filtered.clear();
         if (mad4 == 0) {
-            // Integer-quantized 16-bit data can have MAD=0 even when several
-            // legitimate samples differ from the mode by one or two DN.
-            // Preserve that small signal variation while still rejecting
-            // isolated hot pixels and cosmic-ray spikes.
-            constexpr std::uint64_t zeroMadTolerance2 = 4U; // 2 DN in doubled units
+            constexpr std::uint64_t zeroMadTolerance2 = 4U;
             for (const std::uint16_t value : work) {
                 const std::uint64_t value2 = static_cast<std::uint64_t>(value) * 2U;
                 const std::uint64_t deviation2 = value2 > center2
@@ -65,9 +62,6 @@ static double sigma16(
             break;
         }
 
-        // Work in doubled-integer units: mad4 is 2*MAD and deviation2 is
-        // 2*abs(x-median). 2.5 sigma therefore becomes 2.5*1.4826*mad4.
-        // The previous 1.5-sigma cutoff clipped legitimate faint-signal variation.
         const double threshold2 = 3.7065 * static_cast<double>(mad4);
         for (const std::uint16_t value : work) {
             const std::uint64_t value2 = static_cast<std::uint64_t>(value) * 2U;
@@ -82,6 +76,29 @@ static double sigma16(
     return average16(work);
 }
 
+// Split independent output pixels across a small number of workers. Each worker
+// owns its scratch buffers, so the hot pixel loop has no locks or shared allocation.
+template <typename Function>
+static void parallelPixels(std::size_t pixelCount, Function&& function) {
+    const unsigned int reported = std::thread::hardware_concurrency();
+    const std::size_t workerCount = std::min<std::size_t>(
+        pixelCount, std::max<std::size_t>(1, std::min<unsigned int>(reported ? reported : 2U, 4U)));
+    if (workerCount <= 1 || pixelCount < 32768) {
+        function(0, pixelCount);
+        return;
+    }
+    std::vector<std::thread> workers;
+    workers.reserve(workerCount);
+    const std::size_t chunk = (pixelCount + workerCount - 1) / workerCount;
+    for (std::size_t worker = 0; worker < workerCount; ++worker) {
+        const std::size_t begin = worker * chunk;
+        const std::size_t end = std::min(pixelCount, begin + chunk);
+        if (begin >= end) break;
+        workers.emplace_back([&, begin, end] { function(begin, end); });
+    }
+    for (auto& worker : workers) worker.join();
+}
+
 bool stackRgbFrames16(
     const std::vector<const std::uint16_t*>& frames,
     std::size_t pixelCount,
@@ -92,56 +109,45 @@ bool stackRgbFrames16(
     if (method < 0 || method > 2) return false;
     for (const auto* frame : frames) if (frame == nullptr) return false;
 
-    if (method == 0) {
-        for (std::size_t pixel = 0; pixel < pixelCount; ++pixel) {
-            for (std::size_t channel = 0; channel < 3; ++channel) {
-                const std::size_t offset = pixel * 3 + channel;
-                std::uint64_t sum = 0;
-                for (const auto* frame : frames) sum += frame[offset];
-                output[offset] = static_cast<std::uint16_t>(
-                    (sum + frames.size() / 2) / frames.size());
-            }
-        }
-        return true;
-    }
-
-    if (method == 1) {
-        std::vector<std::uint16_t> samples;
+    parallelPixels(pixelCount, [&](std::size_t begin, std::size_t end) {
+        std::vector<std::uint16_t> samples, work, filtered;
+        std::vector<std::uint32_t> deviations;
         samples.reserve(frames.size());
-        for (std::size_t pixel = 0; pixel < pixelCount; ++pixel) {
+        work.reserve(frames.size());
+        filtered.reserve(frames.size());
+        deviations.reserve(frames.size());
+
+        for (std::size_t pixel = begin; pixel < end; ++pixel) {
             for (std::size_t channel = 0; channel < 3; ++channel) {
-                samples.clear();
                 const std::size_t offset = pixel * 3 + channel;
-                for (const auto* frame : frames) samples.push_back(frame[offset]);
-                const std::size_t middle = samples.size() / 2;
-                std::nth_element(samples.begin(), samples.begin() + middle, samples.end());
-                std::uint32_t value = samples[middle];
-                if (samples.size() % 2 == 0) {
-                    const auto lower = *std::max_element(samples.begin(), samples.begin() + middle);
-                    value = (static_cast<std::uint32_t>(lower) + value + 1U) / 2U;
+                if (method == 0) {
+                    std::uint64_t sum = 0;
+                    for (const auto* frame : frames) sum += frame[offset];
+                    output[offset] = static_cast<std::uint16_t>(
+                        (sum + frames.size() / 2) / frames.size());
+                    continue;
                 }
-                output[offset] = static_cast<std::uint16_t>(value);
+
+                samples.clear();
+                for (const auto* frame : frames) samples.push_back(frame[offset]);
+                if (method == 1) {
+                    const std::size_t middle = samples.size() / 2;
+                    std::nth_element(samples.begin(), samples.begin() + middle, samples.end());
+                    std::uint32_t value = samples[middle];
+                    if (samples.size() % 2 == 0) {
+                        const auto lower = *std::max_element(samples.begin(), samples.begin() + middle);
+                        value = (static_cast<std::uint32_t>(lower) + value + 1U) / 2U;
+                    }
+                    output[offset] = static_cast<std::uint16_t>(value);
+                    continue;
+                }
+
+                const double result = std::clamp(
+                    sigma16(samples, work, deviations, filtered), 0.0, 65535.0);
+                output[offset] = static_cast<std::uint16_t>(std::round(result));
             }
         }
-        return true;
-    }
-
-    std::vector<std::uint16_t> samples, work, filtered;
-    std::vector<std::uint32_t> deviations;
-    samples.reserve(frames.size());
-    work.reserve(frames.size());
-    deviations.reserve(frames.size());
-    filtered.reserve(frames.size());
-    for (std::size_t pixel = 0; pixel < pixelCount; ++pixel) {
-        for (std::size_t channel = 0; channel < 3; ++channel) {
-            samples.clear();
-            const std::size_t offset = pixel * 3 + channel;
-            for (const auto* frame : frames) samples.push_back(frame[offset]);
-            const double result = std::clamp(
-                sigma16(samples, work, deviations, filtered), 0.0, 65535.0);
-            output[offset] = static_cast<std::uint16_t>(std::round(result));
-        }
-    }
+    });
     return true;
 }
 
