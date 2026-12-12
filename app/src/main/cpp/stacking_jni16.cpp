@@ -12,6 +12,8 @@
 #include <fstream>
 #include <limits>
 #include <map>
+#include <mutex>
+#include <sys/stat.h>
 #include <cmath>
 #include <string>
 #include <vector>
@@ -376,7 +378,29 @@ Java_org_starforge_android_DssNativeBridge_calibrateRgbPpm16(
         // placing it on the native thread stack can overflow Android worker stacks.
         std::vector<std::array<std::uint64_t,65536>> flatHistograms(3);
         std::uint64_t flatCount=0;
+        struct FlatNormCache {
+            std::string flat, bias; long long fs=-1, fm=0, bs=-1, bm=0;
+            std::array<double,3> norm{1.0,1.0,1.0}; bool valid=false;
+        };
+        static std::mutex flatCacheMutex;
+        static FlatNormCache flatCache;
+        std::array<double,3> norm{1.0,1.0,1.0};
+        bool normFromCache=false;
+        long long flatSize=-1, flatTime=0, biasSize=-1, biasTime=0;
         if(hf){
+            struct stat fi{}, bi{};
+            if(::stat(flatName.c_str(),&fi)==0 && ::stat(biasName.c_str(),&bi)==0){
+                flatSize=(long long)fi.st_size; flatTime=(long long)fi.st_mtime;
+                biasSize=(long long)bi.st_size; biasTime=(long long)bi.st_mtime;
+                std::lock_guard<std::mutex> lock(flatCacheMutex);
+                if(flatCache.valid && flatCache.flat==flatName && flatCache.bias==biasName &&
+                   flatCache.fs==flatSize && flatCache.fm==flatTime &&
+                   flatCache.bs==biasSize && flatCache.bm==biasTime){
+                    norm=flatCache.norm; normFromCache=true;
+                }
+            }
+        }
+        if(hf && !normFromCache){
             for(std::size_t y=0;y<light.height;y++){
                 if(!flat.file.read((char*)f.data(),(std::streamsize)bytes)||
                    !bias.file.read((char*)b.data(),(std::streamsize)bytes)) return JNI_FALSE;
@@ -393,11 +417,14 @@ Java_org_starforge_android_DssNativeBridge_calibrateRgbPpm16(
             flat.file.close(); bias.file.close();
             if(!openPpm16(flatName,flat)||!openPpm16(biasName,bias)) return JNI_FALSE;
         }
-        std::array<double,3> norm{1.0,1.0,1.0};
-        if(hf) {
+        if(hf && !normFromCache) {
             for(std::size_t channel=0;channel<3;channel++) {
                 if(!starforge::medianFromHistogram16(flatHistograms[channel],flatCount,norm[channel]) ||
                    !std::isfinite(norm[channel]) || norm[channel]<=0.0) return JNI_FALSE;
+            }
+            if(flatSize>=0){
+                std::lock_guard<std::mutex> lock(flatCacheMutex);
+                flatCache={flatName,biasName,flatSize,flatTime,biasSize,biasTime,norm,true};
             }
         }
         std::ofstream out(outName,std::ios::binary|std::ios::trunc);
