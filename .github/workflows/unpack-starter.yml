@@ -8,6 +8,7 @@ on:
     paths:
       - "*.zip"
       - "app/**"
+      - "app/src/main/cpp/**"
       - "tests/**"
       - "docs/**"
       - "build.gradle.kts"
