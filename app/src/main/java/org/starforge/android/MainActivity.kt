@@ -230,12 +230,9 @@ class MainActivity : Activity() {
         )
         val liveStatus = label("Ready • menunggu frame LIGHT", 11f, Color.rgb(151, 225, 199), true)
         liveCard.addView(liveStatus, margin(0, 10, 0, 0))
-        val cameraButton = actionButton("OPEN CAMERA LIVE VIEW  ◉", Color.rgb(39, 83, 112))
-        cameraButton.setOnClickListener { openCameraLiveView() }
-        liveCard.addView(cameraButton, margin(0, 12, 0, 0))
-        val liveButton = actionButton("START LIVE STACKING  ✦", Color.rgb(35, 103, 91))
+        val liveButton = actionButton("START PROGRESSIVE STACKING  ✦", Color.rgb(35, 103, 91))
         liveButton.setOnClickListener { startLiveStacking(liveButton, liveStatus) }
-        liveCard.addView(liveButton, margin(0, 8, 0, 0))
+        liveCard.addView(liveButton, margin(0, 12, 0, 0))
         processPage.addView(liveCard)
 
         // TOOLS / DIAGNOSTICS
@@ -474,29 +471,6 @@ class MainActivity : Activity() {
                     },
                     Toast.LENGTH_LONG
                 ).show()
-            }
-        }
-    }
-
-    private fun openCameraLiveView() {
-        if (checkSelfPermission(android.Manifest.permission.CAMERA) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
-            requestPermissions(arrayOf(android.Manifest.permission.CAMERA), 701)
-            return
-        }
-        CameraLiveViewDialog(this).show()
-    }
-
-    override fun onRequestPermissionsResult(
-        requestCode: Int,
-        permissions: Array<out String>,
-        grantResults: IntArray
-    ) {
-        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-        if (requestCode == 701) {
-            if (grantResults.isNotEmpty() && grantResults[0] == android.content.pm.PackageManager.PERMISSION_GRANTED) {
-                CameraLiveViewDialog(this).show()
-            } else {
-                Toast.makeText(this, "Izin kamera diperlukan untuk menampilkan Live View.", Toast.LENGTH_LONG).show()
             }
         }
     }
