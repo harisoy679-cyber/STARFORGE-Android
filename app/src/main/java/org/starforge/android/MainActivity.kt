@@ -3,7 +3,6 @@ package org.starforge.android
 
 import android.app.Activity
 import android.os.Bundle
-import android.content.Context
 import android.content.Intent
 import android.graphics.Color
 import android.graphics.Typeface
@@ -18,7 +17,6 @@ import android.widget.ScrollView
 import android.widget.Spinner
 import android.widget.TextView
 import android.widget.Toast
-import org.json.JSONArray
 import java.io.File
 import java.util.concurrent.Executors
 
@@ -50,10 +48,6 @@ class MainActivity : Activity() {
         RgbStackingManager.METHOD_AVERAGE
 
     private val inspectionExecutor = Executors.newSingleThreadExecutor()
-
-    private val preferences by lazy {
-        getSharedPreferences("starforge_frames", Context.MODE_PRIVATE)
-    }
 
     private val bg = Color.rgb(8, 12, 23)
     private val panel = Color.rgb(19, 27, 43)
