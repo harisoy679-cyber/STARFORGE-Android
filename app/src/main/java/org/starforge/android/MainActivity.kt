@@ -408,12 +408,37 @@ class MainActivity : Activity() {
 
                 if (result.startsWith("OK|")) {
                     val outputPath = result.split("|").getOrNull(3)
-
                     if (!outputPath.isNullOrBlank()) {
-                        Stack16PreviewDialog.show(
-                            this@MainActivity,
-                            File(outputPath)
-                        )
+                        Stack16PreviewDialog.show(this@MainActivity, File(outputPath))
+                    }
+                    val fitsPath = Regex("""FITS:([^|]+)""").find(result)?.groupValues?.getOrNull(1)
+                    val tiffPath = Regex("""TIFF:([^|]+)""").find(result)?.groupValues?.getOrNull(1)
+                    if (!fitsPath.isNullOrBlank() || !tiffPath.isNullOrBlank()) {
+                        val choices = mutableListOf<String>()
+                        if (!tiffPath.isNullOrBlank()) choices.add("Save 16-bit TIFF to Downloads")
+                        if (!fitsPath.isNullOrBlank()) choices.add("Save FITS to Downloads")
+                        android.app.AlertDialog.Builder(this@MainActivity)
+                            .setTitle("Export completed")
+                            .setMessage("Lossless scientific exports are ready. Choose a format to copy into Downloads/STARFORGE.")
+                            .setItems(choices.toTypedArray()) { _, which ->
+                                val isTiff = !tiffPath.isNullOrBlank() && choices[which].contains("TIFF")
+                                val path = if (isTiff) tiffPath else fitsPath
+                                val mime = if (isTiff) "image/tiff" else "application/fits"
+                                inspectionExecutor.execute {
+                                    try {
+                                        StarforgeOutputPublisher.publish(this@MainActivity, File(path!!), mime)
+                                        runOnUiThread {
+                                            Toast.makeText(this@MainActivity, "Saved to Downloads/STARFORGE", Toast.LENGTH_LONG).show()
+                                        }
+                                    } catch (error: Exception) {
+                                        runOnUiThread {
+                                            Toast.makeText(this@MainActivity, error.message ?: "Export failed", Toast.LENGTH_LONG).show()
+                                        }
+                                    }
+                                }
+                            }
+                            .setNegativeButton("Later", null)
+                            .show()
                     }
                 }
 
