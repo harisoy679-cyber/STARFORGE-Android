@@ -265,7 +265,14 @@ object Starforge16StackingWorkflow {
                     registrationReports.joinToString(",")
             }
 
-            // Registration may reject and delete the original first LIGHT. The reference\n            // frame is the first surviving entry in registeredLights, not necessarily index 0.\n            val referenceFrame = registeredLights.firstOrNull()\n                ?: return "ERROR|Tidak ada frame LIGHT yang tersisa setelah registrasi"\n            if (!referenceFrame.isFile || referenceFrame.length() <= 0L) {\n                return "ERROR|Frame referensi hasil registrasi tidak ditemukan: " + referenceFrame.name\n            }\n            val dimensions = readPpmDimensions(referenceFrame)
+            // Registration may reject and delete the original first LIGHT.
+            // Use the first surviving registered frame as the reference.
+            val referenceFrame = registeredLights.firstOrNull()
+                ?: return "ERROR|Tidak ada frame LIGHT yang tersisa setelah registrasi"
+            if (!referenceFrame.isFile || referenceFrame.length() <= 0L) {
+                return "ERROR|Frame referensi hasil registrasi tidak ditemukan: " + referenceFrame.name
+            }
+            val dimensions = readPpmDimensions(referenceFrame)
             val crop = commonValidCrop(dimensions.first, dimensions.second, transforms)
                 ?: return "ERROR|Area overlap antar frame terlalu kecil untuk stacking"
             val alignedLights = mutableListOf<File>()
