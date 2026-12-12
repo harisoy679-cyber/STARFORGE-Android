@@ -23,6 +23,15 @@ int main() {
  assert(!starforge::stackRgbFrames16(p,0,0,out)); assert(!starforge::stackRgbFrames16(p,1,0,nullptr));
  std::vector<const std::uint16_t*> nulls={nullptr,nullptr}; assert(!starforge::stackRgbFrames16(nulls,1,0,out));
  std::vector<const std::uint16_t*> one={hot.front().data()}; assert(!starforge::stackRgbFrames16(one,1,0,out));
+ // A 2.5-sigma MAD cutoff must reject a cosmic-ray-like spike without
+ // over-clipping the normal low-level variation around the sky signal.
+ std::vector<std::vector<std::uint16_t>> noisy(11, std::vector<std::uint16_t>(3));
+ const std::uint16_t levels[10]={1000,1010,990,1005,995,1000,1015,985,1002,998};
+ for(std::size_t i=0;i<10;i++) noisy[i]={levels[i],levels[i],levels[i]};
+ noisy[10]={30000,30000,30000};
+ p.clear(); for(const auto& f:noisy)p.push_back(f.data());
+ assert(starforge::stackRgbFrames16(p,1,2,out));
+ assert(out[0]>=990 && out[0]<=1010 && out[1]==out[0] && out[2]==out[0]);
  constexpr std::size_t pixels=4096,count=17; std::mt19937 rng(20261212); std::uniform_int_distribution<int> dist(0,65535);
  std::vector<std::vector<std::uint16_t>> randomFrames(count,std::vector<std::uint16_t>(pixels*3)); p.clear();
  for(auto& f:randomFrames){for(auto& v:f)v=static_cast<std::uint16_t>(dist(rng));p.push_back(f.data());}
