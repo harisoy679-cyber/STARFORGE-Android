@@ -27,6 +27,43 @@ static double average16(const std::vector<std::uint16_t>& values) {
     return static_cast<double>(sum) / static_cast<double>(values.size());
 }
 
+// DSS-style Kappa-Sigma clipping: iteratively reject samples outside kappa
+// standard deviations from the current mean. Kept separate from MAD-based
+// Sigma Clipping because the two methods behave differently on sparse data.
+static double kappaSigma16(
+    const std::vector<std::uint16_t>& values,
+    std::vector<std::uint16_t>& work,
+    std::vector<std::uint16_t>& filtered
+) {
+    if (values.empty()) return 0.0;
+    if (values.size() < 3) return average16(values);
+    work.assign(values.begin(), values.end());
+    constexpr double kappa = 2.5;
+    constexpr int maxIterations = 5;
+
+    for (int iteration = 0; iteration < maxIterations; ++iteration) {
+        if (work.size() < 3) break;
+        const double mean = average16(work);
+        double squared = 0.0;
+        for (const auto value : work) {
+            const double delta = static_cast<double>(value) - mean;
+            squared += delta * delta;
+        }
+        const double sigma = std::sqrt(squared / static_cast<double>(work.size()));
+        if (!std::isfinite(sigma) || sigma <= 0.0) break;
+
+        const double limit = kappa * sigma;
+        filtered.clear();
+        for (const auto value : work) {
+            if (std::abs(static_cast<double>(value) - mean) <= limit)
+                filtered.push_back(value);
+        }
+        if (filtered.size() < 2 || filtered.size() == work.size()) break;
+        work.assign(filtered.begin(), filtered.end());
+    }
+    return average16(work);
+}
+
 static double sigma16(
     const std::vector<std::uint16_t>& values,
     std::vector<std::uint16_t>& work,
@@ -106,7 +143,7 @@ bool stackRgbFrames16(
     std::uint16_t* output
 ) {
     if (frames.size() < 2 || pixelCount == 0 || output == nullptr) return false;
-    if (method < 0 || method > 2) return false;
+    if (method < 0 || method > 3) return false;
     for (const auto* frame : frames) if (frame == nullptr) return false;
 
     parallelPixels(pixelCount, [&](std::size_t begin, std::size_t end) {
@@ -143,7 +180,10 @@ bool stackRgbFrames16(
                 }
 
                 const double result = std::clamp(
-                    sigma16(samples, work, deviations, filtered), 0.0, 65535.0);
+                    method == 2
+                        ? sigma16(samples, work, deviations, filtered)
+                        : kappaSigma16(samples, work, filtered),
+                    0.0, 65535.0);
                 output[offset] = static_cast<std::uint16_t>(std::round(result));
             }
         }
