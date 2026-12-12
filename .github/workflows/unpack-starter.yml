@@ -290,62 +290,26 @@ jobs:
 
           echo "APK berhasil dibuat: $APK"
 
-      # 11. Audit isi APK: ABI, native libraries, dan ukuran tiap library
+      # 11. Audit APK payload: verify native engine for both configured ABIs.
       - name: Audit APK payload and native engine
         shell: bash
         run: |
           set -euo pipefail
 
           APK="$(find app/build/outputs/apk/debug -name '*.apk' -print -quit)"
-          echo "=== APK TOTAL ==="
+          test -n "$APK"
+
+          echo "=== APK SIZE ==="
           stat -c '%n %s bytes' "$APK"
 
-          echo "=== APK CONTENTS (TOP LEVEL) ==="
-          unzip -l "$APK" | tail -n +4 | head -n -2
+          echo "=== APK CONTENTS ==="
+          unzip -l "$APK"
 
           echo "=== NATIVE LIBRARIES ==="
-          unzip -Z1 "$APK" | grep '^lib/.*\.so
-      - name: Package STARFORGE source ZIP
-        shell: bash
-        run: |
-          set -euo pipefail
-
-          mkdir -p dist
-
-          zip -qr dist/STARFORGE-Android-Source.zip . \
-            -x ".git/*" \
-               ".gradle/*" \
-               "**/.gradle/*" \
-               "*/build/*" \
-               "**/build/*" \
-               "dist/*" \
-               "*.zip"
-
-          test -s dist/STARFORGE-Android-Source.zip
-
-          echo "Source ZIP berhasil dibuat."
-
-      # 12. Upload APK
-      - name: Upload APK
-        uses: actions/upload-artifact@v4
-        with:
-          name: STARFORGE-Android-APK
-          path: app/build/outputs/apk/debug/*.apk
-          if-no-files-found: error
-          retention-days: 14
-
-      # 13. Upload ZIP source
-      - name: Upload source ZIP
-        uses: actions/upload-artifact@v4
-        with:
-          name: STARFORGE-Android-Source-ZIP
-          path: dist/STARFORGE-Android-Source.zip
-          if-no-files-found: error
-          retention-days: 14
- | while IFS= read -r lib; do
+          while IFS= read -r lib; do
             bytes="$(unzip -p "$APK" "$lib" | wc -c)"
-            printf '%12s bytes  %s\n' "$bytes" "$lib"
-          done
+            printf '%12s bytes  %s\\n' "$bytes" "$lib"
+          done < <(unzip -Z1 "$APK" | grep -E '^lib/.*\\.so$' || true)
 
           echo "=== REQUIRED ENGINE LIBRARY CHECK ==="
           for abi in arm64-v8a armeabi-v7a; do
@@ -357,28 +321,20 @@ jobs:
             fi
           done
 
-      # 12. Buat ZIP source terbaru
+      # 12. Package source ZIP
       - name: Package STARFORGE source ZIP
         shell: bash
         run: |
           set -euo pipefail
 
           mkdir -p dist
-
-          zip -qr dist/STARFORGE-Android-Source.zip . \
-            -x ".git/*" \
-               ".gradle/*" \
-               "**/.gradle/*" \
-               "*/build/*" \
-               "**/build/*" \
-               "dist/*" \
-               "*.zip"
-
+          zip -qr dist/STARFORGE-Android-Source.zip . \\
+            -x ".git/*" ".gradle/*" "**/.gradle/*" \\
+               "*/build/*" "**/build/*" "dist/*" "*.zip"
           test -s dist/STARFORGE-Android-Source.zip
-
           echo "Source ZIP berhasil dibuat."
 
-      # 12. Upload APK
+      # 13. Upload APK
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
@@ -387,7 +343,7 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-      # 13. Upload ZIP source
+      # 14. Upload source ZIP
       - name: Upload source ZIP
         uses: actions/upload-artifact@v4
         with:
