@@ -228,6 +228,8 @@ object Starforge16StackingWorkflow {
                 )
                 if (fit.size < 8) {
                     registrationReports.add("F" + (index + 1) + ":REJECTED_NO_MATCH_Q" + "%.3f".format(java.util.Locale.US, quality[index][3]))
+                    calibratedLights[index].delete()
+                    temporary.remove(calibratedLights[index])
                     continue
                 }
                 val inliers = fit[6].toInt()
@@ -241,6 +243,8 @@ object Starforge16StackingWorkflow {
                     fit.take(6).all { it.isFinite() }
                 if (!valid) {
                     registrationReports.add("F" + (index + 1) + ":REJECTED_" + inliers + "of" + matches + "_Q" + "%.3f".format(java.util.Locale.US, quality[index][3]))
+                    calibratedLights[index].delete()
+                    temporary.remove(calibratedLights[index])
                     continue
                 }
                 transforms.add(doubleArrayOf(
@@ -249,6 +253,12 @@ object Starforge16StackingWorkflow {
                 ))
                 registeredLights.add(calibratedLights[index])
                 registrationReports.add("F" + (index + 1) + ":KEEP_" + inliers + "of" + matches + "_Q" + "%.3f".format(java.util.Locale.US, quality[index][3]))
+            }
+            // Luminance proxies are no longer needed after registration. Remove
+            // them now instead of retaining one extra file per LIGHT until export.
+            grayFiles.forEach { gray ->
+                gray.delete()
+                temporary.remove(gray)
             }
             if (registeredLights.size < 2) {
                 return "ERROR|Frame yang lolos registrasi kurang dari dua. Laporan: " +
@@ -340,6 +350,9 @@ object Starforge16StackingWorkflow {
                 onProgress("Mengekspor hasil FITS dan TIFF")
                 StarforgeExport16.exportFits(finalSource, fits)
                 StarforgeExport16.exportTiff(finalSource, tiff)
+                // PPM is an internal full-resolution working copy. FITS and TIFF
+                // are the deliverables, so discard this extra copy after export.
+                output.delete()
             } catch (exportError: Exception) {
                 fits.delete(); tiff.delete()
                 return "ERROR|Stack berhasil tetapi ekspor FITS/TIFF gagal: " +
