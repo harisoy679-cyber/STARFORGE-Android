@@ -1,0 +1,54 @@
+package org.starforge.android
+
+import android.content.ContentValues
+import android.content.Context
+import android.net.Uri
+import android.os.Build
+import android.os.Environment
+import android.provider.MediaStore
+import java.io.File
+import java.io.IOException
+
+/**
+ * Publishes the lossless scientific exports into the public Downloads folder.
+ * The stacking pipeline keeps its working files private; this is the explicit
+ * hand-off that makes the generated FITS/TIFF accessible to other apps.
+ */
+object StarforgeOutputPublisher {
+    @Throws(IOException::class)
+    fun publish(context: Context, source: File, mimeType: String): Uri {
+        require(source.isFile && source.length() > 0L) { "File hasil tidak ditemukan atau kosong" }
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+            throw IOException("Penyimpanan publik otomatis memerlukan Android 10 atau lebih baru")
+        }
+
+        val extension = source.extension.lowercase()
+        val displayName = source.name
+        val values = ContentValues().apply {
+            put(MediaStore.MediaColumns.DISPLAY_NAME, displayName)
+            put(MediaStore.MediaColumns.MIME_TYPE, mimeType)
+            put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/STARFORGE")
+            put(MediaStore.MediaColumns.IS_PENDING, 1)
+        }
+
+        val resolver = context.contentResolver
+        val collection = MediaStore.Downloads.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+        val destination = resolver.insert(collection, values)
+            ?: throw IOException("Tidak dapat membuat file di folder Downloads")
+
+        try {
+            resolver.openOutputStream(destination, "w")?.use { output ->
+                source.inputStream().buffered().use { input -> input.copyTo(output, 1024 * 1024) }
+            } ?: throw IOException("Tidak dapat membuka file tujuan")
+            val ready = ContentValues().apply {
+                put(MediaStore.MediaColumns.IS_PENDING, 0)
+            }
+            resolver.update(destination, ready, null, null)
+            return destination
+        } catch (error: Exception) {
+            resolver.delete(destination, null, null)
+            if (error is IOException) throw error
+            throw IOException("Gagal menyalin hasil: ${error.message ?: "kesalahan I/O"}", error)
+        }
+    }
+}
