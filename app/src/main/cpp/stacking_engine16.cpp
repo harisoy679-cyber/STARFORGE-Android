@@ -59,7 +59,10 @@ static double sigma16(
             break;
         }
 
-        const double threshold2 = 2.2239 * static_cast<double>(mad4);
+        // Work in doubled-integer units: mad4 is 2*MAD and deviation2 is
+        // 2*abs(x-median). 2.5 sigma therefore becomes 2.5*1.4826*mad4.
+        // The previous 1.5-sigma cutoff clipped legitimate faint-signal variation.
+        const double threshold2 = 3.7065 * static_cast<double>(mad4);
         for (const std::uint16_t value : work) {
             const std::uint64_t value2 = static_cast<std::uint64_t>(value) * 2U;
             const std::uint64_t deviation2 = value2 > center2
