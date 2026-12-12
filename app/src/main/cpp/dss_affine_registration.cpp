@@ -51,6 +51,15 @@ std::vector<Star> stars(const Image& im,double threshold,int limit){
  if((int)out.size()>limit)out.resize((size_t)limit);return out;
 }
 struct Pair{double x,y,u,v;};
+double medianValue(std::vector<double>& values) {
+ if(values.empty()) return 0.0;
+ const size_t mid=values.size()/2;
+ std::nth_element(values.begin(),values.begin()+mid,values.end());
+ const double upper=values[mid];
+ if(values.size()%2) return upper;
+ const double lower=*std::max_element(values.begin(),values.begin()+mid);
+ return (lower+upper)*0.5;
+}
 bool solve3(double a[3][4],double o[3]){
  for(int c=0;c<3;c++){int p=c;for(int r=c+1;r<3;r++)if(std::abs(a[r][c])>std::abs(a[p][c]))p=r;if(std::abs(a[p][c])<1e-9)return false;
   for(int k=c;k<4;k++)std::swap(a[c][k],a[p][k]);double d=a[c][c];for(int k=c;k<4;k++)a[c][k]/=d;
@@ -70,13 +79,28 @@ Java_org_starforge_android_DssNativeBridge_registerAffine(JNIEnv* e,jobject,jstr
  auto str=[&](jstring s){if(!s)return std::string();const char*c=e->GetStringUTFChars(s,nullptr);if(!c)return std::string();std::string v(c);e->ReleaseStringUTFChars(s,c);return v;};
  Image a,b;if(!readPgm(str(ref),a)||!readPgm(str(target),b)||a.w!=b.w||a.h!=b.h)return e->NewDoubleArray(0);
  auto sa=stars(a,threshold,std::clamp((int)maxStars,20,5000));auto sb=stars(b,threshold,std::clamp((int)maxStars,20,5000));
- // Reciprocal nearest-neighbour matching rejects many accidental pairings
- // in crowded star fields. Keep the radius conservative: this stage estimates
- // an initial transform, while RANSAC handles remaining mismatches.
+ // Estimate a coarse translation first. This avoids the old hard 12 px
+ // capture radius, which rejected otherwise valid frames after larger dithers.
+ // The median of nearest-star offsets is robust against a minority of false pairs.
+ std::vector<double> offsetX,offsetY;
+ offsetX.reserve(sa.size()); offsetY.reserve(sa.size());
+ constexpr double coarseRadius=96.0;
+ for(const auto& aStar:sa){
+  double best=coarseRadius; const Star* match=nullptr;
+  for(const auto& bStar:sb){
+   const double d=std::hypot(bStar.x-aStar.x,bStar.y-aStar.y);
+   if(d<best){best=d;match=&bStar;}
+  }
+  if(match){offsetX.push_back(match->x-aStar.x);offsetY.push_back(match->y-aStar.y);}
+ }
+ if(offsetX.size()<3)return e->NewDoubleArray(0);
+ const double shiftX=medianValue(offsetX),shiftY=medianValue(offsetY);
+ // Reciprocal nearest-neighbour matching around the estimated displacement
+ // keeps crowded-field false matches out before the affine RANSAC stage.
  std::vector<int> nearestB(sa.size(),-1), nearestA(sb.size(),-1);
  std::vector<double> distB(sa.size(),12.0), distA(sb.size(),12.0);
  for(size_t i=0;i<sa.size();++i) for(size_t j=0;j<sb.size();++j){
-  const double d=std::hypot(sb[j].x-sa[i].x,sb[j].y-sa[i].y);
+  const double d=std::hypot((sb[j].x-sa[i].x)-shiftX,(sb[j].y-sa[i].y)-shiftY);
   if(d<distB[i]){distB[i]=d;nearestB[i]=(int)j;}
   if(d<distA[j]){distA[j]=d;nearestA[j]=(int)i;}
  }
