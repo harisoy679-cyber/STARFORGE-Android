@@ -217,59 +217,59 @@ Java_org_starforge_android_NativeBridge_stackRgbPpm16Files(
             return makeResult16(env, "ERROR|Image row too large");
         }
 
+        // Stack image bands rather than individual scanlines. The previous
+        // one-row call kept pixelCount below the native parallel threshold on
+        // almost every phone, so the advertised multi-core path was never used.
+        // A 16-row band gives the worker threads enough work while bounding RAM.
+        constexpr std::size_t bandRows = 16;
+        if (rowBytes > std::numeric_limits<std::size_t>::max() / bandRows) {
+            return makeResult16(env, "ERROR|Image band too large");
+        }
+        const std::size_t bandBytes = rowBytes * bandRows;
+        const std::size_t bandSamples = samplesPerRow * bandRows;
+
         std::vector<std::vector<unsigned char>> byteBuffers(
             static_cast<std::size_t>(frameCount),
-            std::vector<unsigned char>(rowBytes)
+            std::vector<unsigned char>(bandBytes)
         );
-
-        std::vector<std::vector<std::uint16_t>> rowBuffers(
+        std::vector<std::vector<std::uint16_t>> bandBuffers(
             static_cast<std::size_t>(frameCount),
-            std::vector<std::uint16_t>(samplesPerRow)
+            std::vector<std::uint16_t>(bandSamples)
         );
-
-        std::vector<const std::uint16_t*> rowPointers(
+        std::vector<const std::uint16_t*> bandPointers(
             static_cast<std::size_t>(frameCount)
         );
+        std::vector<std::uint16_t> outputBand(bandSamples);
+        std::vector<unsigned char> outputBytes(bandBytes);
 
-        std::vector<std::uint16_t> outputRow(samplesPerRow);
-        std::vector<unsigned char> outputBytes(rowBytes);
-
-        std::ofstream output(
-            outputFile,
-            std::ios::binary | std::ios::trunc
-        );
-
+        std::ofstream output(outputFile, std::ios::binary | std::ios::trunc);
         if (!output.is_open()) {
             return makeResult16(env, "ERROR|Cannot create output file");
         }
-
-        output << "P6\n"
-               << width << " "
-               << height << "\n65535\n";
-
+        output << "P6\n" << width << " " << height << "\n65535\n";
         if (!output) {
             output.close();
             std::remove(outputFile.c_str());
             return makeResult16(env, "ERROR|Cannot write output header");
         }
 
-        for (std::size_t y = 0; y < height; ++y) {
+        for (std::size_t y = 0; y < height; y += bandRows) {
+            const std::size_t rowsThisBand = std::min(bandRows, height - y);
+            const std::size_t bytesThisBand = rowBytes * rowsThisBand;
+            const std::size_t samplesThisBand = samplesPerRow * rowsThisBand;
+
             for (jsize i = 0; i < frameCount; ++i) {
                 const std::size_t index = static_cast<std::size_t>(i);
-
                 auto& bytes = byteBuffers[index];
-                auto& samples = rowBuffers[index];
-
+                auto& samples = bandBuffers[index];
                 images[index].file.read(
                     reinterpret_cast<char*>(bytes.data()),
-                    static_cast<std::streamsize>(rowBytes)
+                    static_cast<std::streamsize>(bytesThisBand)
                 );
-
                 if (images[index].file.gcount() !=
-                    static_cast<std::streamsize>(rowBytes)) {
+                    static_cast<std::streamsize>(bytesThisBand)) {
                     output.close();
                     std::remove(outputFile.c_str());
-
                     return makeResult16(
                         env,
                         "ERROR|Incomplete PPM16 data in frame " +
@@ -277,52 +277,39 @@ Java_org_starforge_android_NativeBridge_stackRgbPpm16Files(
                     );
                 }
 
-                for (std::size_t sample = 0;
-                     sample < samplesPerRow; ++sample) {
+                for (std::size_t sample = 0; sample < samplesThisBand; ++sample) {
                     const std::size_t offset = sample * 2;
-
-                    samples[sample] =
-                        static_cast<std::uint16_t>(
-                            (static_cast<unsigned int>(bytes[offset]) << 8) |
-                            static_cast<unsigned int>(bytes[offset + 1])
-                        );
+                    samples[sample] = static_cast<std::uint16_t>(
+                        (static_cast<unsigned int>(bytes[offset]) << 8) |
+                        static_cast<unsigned int>(bytes[offset + 1])
+                    );
                 }
-
-                rowPointers[index] = samples.data();
+                bandPointers[index] = samples.data();
             }
 
             if (!starforge::stackRgbFrames16(
-                    rowPointers,
-                    width,
+                    bandPointers,
+                    width * rowsThisBand,
                     method,
-                    outputRow.data())) {
+                    outputBand.data())) {
                 output.close();
                 std::remove(outputFile.c_str());
-
                 return makeResult16(env, "ERROR|16-bit stacking failed");
             }
 
-            for (std::size_t sample = 0;
-                 sample < samplesPerRow; ++sample) {
-                const std::uint16_t value = outputRow[sample];
-
-                outputBytes[sample * 2] =
-                    static_cast<unsigned char>(value >> 8);
-
-                outputBytes[sample * 2 + 1] =
-                    static_cast<unsigned char>(value & 0xFF);
+            for (std::size_t sample = 0; sample < samplesThisBand; ++sample) {
+                const std::uint16_t value = outputBand[sample];
+                outputBytes[sample * 2] = static_cast<unsigned char>(value >> 8);
+                outputBytes[sample * 2 + 1] = static_cast<unsigned char>(value & 0xFF);
             }
-
             output.write(
                 reinterpret_cast<const char*>(outputBytes.data()),
-                static_cast<std::streamsize>(rowBytes)
+                static_cast<std::streamsize>(bytesThisBand)
             );
-
             if (!output) {
                 output.close();
                 std::remove(outputFile.c_str());
-
-                return makeResult16(env, "ERROR|Failed writing PPM16 row");
+                return makeResult16(env, "ERROR|Failed writing PPM16 band");
             }
         }
 
