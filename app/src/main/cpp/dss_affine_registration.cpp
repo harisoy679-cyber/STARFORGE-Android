@@ -86,10 +86,11 @@ Java_org_starforge_android_DssNativeBridge_registerAffine(JNIEnv* e,jobject,jstr
  offsetX.reserve(sa.size()); offsetY.reserve(sa.size());
  constexpr double coarseRadius=96.0;
  for(const auto& aStar:sa){
-  double best=coarseRadius; const Star* match=nullptr;
+  double best2=coarseRadius*coarseRadius; const Star* match=nullptr;
   for(const auto& bStar:sb){
-   const double d=std::hypot(bStar.x-aStar.x,bStar.y-aStar.y);
-   if(d<best){best=d;match=&bStar;}
+   const double dx=bStar.x-aStar.x,dy=bStar.y-aStar.y;
+   const double d2=dx*dx+dy*dy;
+   if(d2<best2){best2=d2;match=&bStar;}
   }
   if(match){offsetX.push_back(match->x-aStar.x);offsetY.push_back(match->y-aStar.y);}
  }
@@ -98,11 +99,12 @@ Java_org_starforge_android_DssNativeBridge_registerAffine(JNIEnv* e,jobject,jstr
  // Reciprocal nearest-neighbour matching around the estimated displacement
  // keeps crowded-field false matches out before the affine RANSAC stage.
  std::vector<int> nearestB(sa.size(),-1), nearestA(sb.size(),-1);
- std::vector<double> distB(sa.size(),12.0), distA(sb.size(),12.0);
+ std::vector<double> distB(sa.size(),144.0), distA(sb.size(),144.0);
  for(size_t i=0;i<sa.size();++i) for(size_t j=0;j<sb.size();++j){
-  const double d=std::hypot((sb[j].x-sa[i].x)-shiftX,(sb[j].y-sa[i].y)-shiftY);
-  if(d<distB[i]){distB[i]=d;nearestB[i]=(int)j;}
-  if(d<distA[j]){distA[j]=d;nearestA[j]=(int)i;}
+  const double dx=(sb[j].x-sa[i].x)-shiftX,dy=(sb[j].y-sa[i].y)-shiftY;
+  const double d2=dx*dx+dy*dy;
+  if(d2<distB[i]){distB[i]=d2;nearestB[i]=(int)j;}
+  if(d2<distA[j]){distA[j]=d2;nearestA[j]=(int)i;}
  }
  std::vector<Pair> pairs; pairs.reserve(std::min(sa.size(),sb.size()));
  for(size_t i=0;i<sa.size();++i){
