@@ -9,6 +9,9 @@ object DssNativeBridge {
 
     external fun detectStars(path: String, threshold: Double = 1200.0, maxStars: Int = 5000): DoubleArray
 
+    /** Returns [starCount, medianFwhm, medianEllipticity, qualityScore] from a luminance frame. */
+    external fun measureFrameQuality(path: String, threshold: Double = 1200.0, maxStars: Int = 4000): DoubleArray
+
     /** Legacy translation estimate retained for compatibility. */
     external fun registerTranslation(referencePath: String, targetPath: String,
                                      threshold: Double = 1200.0, maxStars: Int = 5000): DoubleArray
