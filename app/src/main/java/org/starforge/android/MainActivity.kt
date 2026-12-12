@@ -63,7 +63,7 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        loadFrames()
+        preferences.edit().clear().apply()
         window.statusBarColor = Color.rgb(8, 12, 23)
         window.navigationBarColor = Color.rgb(8, 12, 23)
         buildWorkspace()
@@ -153,6 +153,9 @@ class MainActivity : Activity() {
 
         // FRAMES
         val (_, framePage) = page()
+        framePage.addView(actionButton("←  BACK TO OVERVIEW", Color.rgb(43, 59, 88)).apply {
+            setOnClickListener { showPage(0, pageViews) }
+        }, margin(0, 0, 0, 12))
         framePage.addView(label("Frame library", 24f, white, true))
         framePage.addView(label("Keep each frame class in its own compact tray. Lists are capped in height; add or remove batches without a long page.", 11f, muted, false), margin(0, 5, 0, 13))
         val grid = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
@@ -169,6 +172,9 @@ class MainActivity : Activity() {
 
         // PROCESSING
         val (_, processPage) = page()
+        processPage.addView(actionButton("←  BACK TO OVERVIEW", Color.rgb(43, 59, 88)).apply {
+            setOnClickListener { showPage(0, pageViews) }
+        }, margin(0, 0, 0, 12))
         processPage.addView(label("Processing studio", 24f, white, true))
         processPage.addView(label("Configure integration, then run the native 16-bit pipeline.", 11f, muted, false), margin(0, 5, 0, 13))
         val profile = card()
@@ -646,18 +652,6 @@ class MainActivity : Activity() {
 
         if (list.contains(uri)) return
 
-        val permissionFlags =
-            flags and Intent.FLAG_GRANT_READ_URI_PERMISSION
-
-        try {
-            contentResolver.takePersistableUriPermission(
-                uri,
-                permissionFlags
-            )
-        } catch (_: Exception) {
-            // Keep URI if access remains available.
-        }
-
         list.add(uri)
     }
 
@@ -668,50 +662,8 @@ class MainActivity : Activity() {
         updateTotalCount()
     }
 
-    private fun saveFrames() {
-        val editor = preferences.edit()
-
-        FrameType.values().forEach { type ->
-            val array = JSONArray()
-
-            frames[type]?.forEach { uri ->
-                array.put(uri.toString())
-            }
-
-            editor.putString(type.name, array.toString())
-        }
-
-        editor.apply()
-    }
-
-    private fun loadFrames() {
-        FrameType.values().forEach { type ->
-            val stored = preferences.getString(type.name, null)
-                ?: return@forEach
-
-            try {
-                val array = JSONArray(stored)
-                val list = frames[type] ?: return@forEach
-
-                for (i in 0 until array.length()) {
-                    val uri = Uri.parse(array.getString(i))
-
-                    val hasPermission =
-                        contentResolver.persistedUriPermissions.any {
-                            it.uri == uri && it.isReadPermission
-                        }
-
-                    if (hasPermission) {
-                        list.add(uri)
-                    }
-                }
-            } catch (_: Exception) {
-                // Ignore invalid saved entries.
-            }
-        }
-
-        saveFrames()
-    }
+    // Frame selections are intentionally session-only. Nothing is persisted.
+    private fun saveFrames() = Unit
 
     private fun updateFrameList(type: FrameType) {
         val list = frames[type] ?: return
