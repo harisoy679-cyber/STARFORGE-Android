@@ -373,25 +373,31 @@ Java_org_starforge_android_DssNativeBridge_calibrateRgbPpm16(
         if((hd&&!same(dark))||(hf&&!same(flat))||(hb&&!same(bias))||(hf&&!hb)) return JNI_FALSE;
         const std::size_t samples=(std::size_t)light.width*3, bytes=samples*2;
         std::vector<unsigned char> l(bytes),d(bytes),f(bytes),b(bytes),o(bytes);
-        std::array<std::uint64_t,65536> flatHistogram{}; std::uint64_t flatCount=0;
+        std::array<std::array<std::uint64_t,65536>,3> flatHistograms{};
+        std::uint64_t flatCount=0;
         if(hf){
             for(std::size_t y=0;y<light.height;y++){
                 if(!flat.file.read((char*)f.data(),(std::streamsize)bytes)||
                    !bias.file.read((char*)b.data(),(std::streamsize)bytes)) return JNI_FALSE;
                 for(std::size_t i=0;i<samples;i++){
-                    std::size_t k=i*2;
-                    unsigned fv=((unsigned)f[k]<<8)|f[k+1], bv=((unsigned)b[k]<<8)|b[k+1];
-                    const unsigned corrected = fv > bv ? fv - bv : 0u;
-                    ++flatHistogram[corrected]; ++flatCount;
+                    const std::size_t k=i*2;
+                    const unsigned fv=((unsigned)f[k]<<8)|f[k+1];
+                    const unsigned bv=((unsigned)b[k]<<8)|b[k+1];
+                    const unsigned corrected=fv>bv?fv-bv:0u;
+                    ++flatHistograms[i%3][corrected];
                 }
+                flatCount += samples/3;
             }
             if(flatCount==0) return JNI_FALSE;
             flat.file.close(); bias.file.close();
             if(!openPpm16(flatName,flat)||!openPpm16(biasName,bias)) return JNI_FALSE;
         }
-        double norm=1.0;
+        std::array<double,3> norm{1.0,1.0,1.0};
         if(hf) {
-            if(!starforge::medianFromHistogram16(flatHistogram,flatCount,norm)||norm<=0.0) return JNI_FALSE;
+            for(std::size_t channel=0;channel<3;channel++) {
+                if(!starforge::medianFromHistogram16(flatHistograms[channel],flatCount,norm[channel]) ||
+                   !std::isfinite(norm[channel]) || norm[channel]<=0.0) return JNI_FALSE;
+            }
         }
         std::ofstream out(outName,std::ios::binary|std::ios::trunc);
         if(!out) return JNI_FALSE;
@@ -412,9 +418,12 @@ Java_org_starforge_android_DssNativeBridge_calibrateRgbPpm16(
                 // DARK normally includes bias; subtract BIAS separately only without DARK.
                 double value=std::max(0.0, lightValue - subtractFrame);
                 if(hf){
-                    double fv=(double)(((unsigned)f[k]<<8)|f[k+1]);
-                    double bv=(double)(((unsigned)b[k]<<8)|b[k+1]);
-                    value*=norm/std::max(1.0,fv-bv);
+                    const double fv=(double)(((unsigned)f[k]<<8)|f[k+1]);
+                    const double bv=(double)(((unsigned)b[k]<<8)|b[k+1]);
+                    const double flatSignal=std::max(1.0,fv-bv);
+                    // Per-channel normalization prevents a global RGB flat median
+                    // from introducing a color cast; floor protects near-dead pixels.
+                    value*=norm[i%3]/std::max(norm[i%3]*0.01,flatSignal);
                 }
                 unsigned short v=(unsigned short)std::clamp(std::round(value),0.0,65535.0);
                 o[k]=(unsigned char)(v>>8); o[k+1]=(unsigned char)(v&255);
