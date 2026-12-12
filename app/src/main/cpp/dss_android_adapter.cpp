@@ -1,4 +1,5 @@
 #include <jni.h>
+#include "calibration_math16.h"
 #include <algorithm>
 #include <array>
 #include <cctype>
@@ -103,13 +104,8 @@ Java_org_starforge_android_DssNativeBridge_calibratePgm(JNIEnv* e,jobject,jstrin
     if(l.w!=d.w||l.h!=d.h||l.w!=f.w||l.h!=f.h||l.w!=b.w||l.h!=b.h)return JNI_FALSE;
     std::array<uint64_t,65536> histogram{};
     for(size_t i=0;i<f.p.size();i++) { const uint16_t v=f.p[i]>b.p[i] ? (uint16_t)(f.p[i]-b.p[i]) : 0; ++histogram[v]; }
-    const uint64_t total=(uint64_t)f.p.size(), lowerTarget=(total-1)/2, upperTarget=total/2;
-    uint64_t cumulative=0; uint16_t lower=0,upper=0; bool haveLower=false,haveUpper=false;
-    for(size_t value=0;value<histogram.size();value++) { cumulative+=histogram[value];
-        if(!haveLower && cumulative>lowerTarget) { lower=(uint16_t)value; haveLower=true; }
-        if(cumulative>upperTarget) { upper=(uint16_t)value; haveUpper=true; break; }
-    }
-    const double norm=((double)lower+(double)upper)*0.5; if(!haveLower||!haveUpper||norm<=0)return JNI_FALSE;
+    const uint64_t total=(uint64_t)f.p.size(); double norm=0.0;
+    if(!starforge::medianFromHistogram16(histogram,total,norm)||norm<=0.0)return JNI_FALSE;
     Pgm16 o{l.w,l.h,std::vector<uint16_t>(l.p.size())};
     for(size_t i=0;i<o.p.size();i++){
         double denom=std::max(1.0,(double)f.p[i]-b.p[i]);
