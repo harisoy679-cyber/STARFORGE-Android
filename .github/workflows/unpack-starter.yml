@@ -24,27 +24,41 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      # 2. Pilih ZIP update terbaru
-      - name: Select newest update ZIP
+      # 2. Pilih ZIP update yang benar-benar berisi proyek Android
+      - name: Select newest project ZIP
         id: archive
         shell: bash
         run: |
           set -euo pipefail
 
-          ZIP_FILE="$(find . -maxdepth 1 -type f \
-            -name 'STARFORGE-Android-Update-*.zip' \
-            -print | sort -V | tail -n 1)"
+          ZIP_FILE=""
+
+          while IFS= read -r candidate; do
+            if unzip -Z1 "$candidate" 2>/dev/null | grep -Eq '(^|/)settings\.gradle\.kts$'; then
+              ZIP_FILE="$candidate"
+              echo "ZIP proyek ditemukan: $candidate"
+            else
+              echo "Melewati ZIP tambahan: $candidate"
+            fi
+          done < <(
+            find . -maxdepth 1 -type f \
+              -name 'STARFORGE-Android-Update-*.zip' \
+              -print | sort -V
+          )
 
           if [ -z "$ZIP_FILE" ]; then
-            echo "Update ZIP tidak ditemukan."
-            exit 1
+            echo "Tidak ada ZIP proyek baru."
+            echo "Build akan menggunakan source repository saat ini."
+            echo "apply_update=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "apply_update=true" >> "$GITHUB_OUTPUT"
+            echo "zip_file=$ZIP_FILE" >> "$GITHUB_OUTPUT"
+            echo "ZIP terpilih: $ZIP_FILE"
           fi
 
-          echo "zip_file=$ZIP_FILE" >> "$GITHUB_OUTPUT"
-          echo "ZIP terpilih: $ZIP_FILE"
-
-      # 3. Terapkan update ZIP
+      # 3. Terapkan ZIP update jika tersedia
       - name: Apply incremental ZIP
+        if: steps.archive.outputs.apply_update == 'true'
         env:
           ZIP_FILE: ${{ steps.archive.outputs.zip_file }}
         shell: bash
@@ -53,20 +67,23 @@ jobs:
 
           TMP="$RUNNER_TEMP/starforge-update"
           mkdir -p "$TMP"
+
           unzip -q "$ZIP_FILE" -d "$TMP"
 
-          PROJECT_DIR="$(find "$TMP" \
-            -name settings.gradle.kts \
-            -print -quit | xargs -r dirname)"
+          PROJECT_DIR="$(
+            find "$TMP" \
+              -name settings.gradle.kts \
+              -print -quit | xargs -r dirname
+          )"
 
           if [ -z "$PROJECT_DIR" ] || [ ! -d "$PROJECT_DIR" ]; then
-            echo "ZIP harus berisi settings.gradle.kts."
+            echo "Direktori proyek tidak ditemukan."
             exit 1
           fi
 
           MANIFEST="$PROJECT_DIR/UPDATE-MANIFEST.txt"
 
-          # Salin file yang tercantum dalam manifest.
+          # Terapkan file yang tercantum dalam manifest
           if [ -f "$MANIFEST" ]; then
             while IFS= read -r path || [ -n "$path" ]; do
               path="${path%%#*}"
@@ -87,11 +104,15 @@ jobs:
               fi
 
               mkdir -p "$(dirname "$GITHUB_WORKSPACE/$path")"
-              cp -f "$PROJECT_DIR/$path" "$GITHUB_WORKSPACE/$path"
+
+              cp -f \
+                "$PROJECT_DIR/$path" \
+                "$GITHUB_WORKSPACE/$path"
+
             done < "$MANIFEST"
           fi
 
-          # Salin file baru yang belum ada.
+          # Salin file baru yang belum tersedia
           while IFS= read -r -d '' file; do
             rel="${file#"$PROJECT_DIR/"}"
 
@@ -102,7 +123,10 @@ jobs:
               mkdir -p "$(dirname "$GITHUB_WORKSPACE/$rel")"
               cp -a "$file" "$GITHUB_WORKSPACE/$rel"
             fi
+
           done < <(find "$PROJECT_DIR" -type f -print0)
+
+          echo "Update STARFORGE berhasil diterapkan."
 
       # 4. Java 17
       - name: Set up Java 17
@@ -119,15 +143,18 @@ jobs:
 
       # 6. Android SDK
       - name: Install Android SDK components
+        shell: bash
         run: |
           set -euo pipefail
 
           SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
 
           yes | "$SDKMANAGER" \
-            --sdk_root="$ANDROID_HOME" --licenses || true
+            --sdk_root="$ANDROID_HOME" \
+            --licenses || true
 
-          "$SDKMANAGER" --sdk_root="$ANDROID_HOME" \
+          "$SDKMANAGER" \
+            --sdk_root="$ANDROID_HOME" \
             "platforms;android-35" \
             "build-tools;35.0.0" \
             "ndk;27.2.12479018" \
@@ -140,11 +167,18 @@ jobs:
           set -euo pipefail
 
           sudo apt-get update
+
           sudo apt-get install -y \
-            autoconf automake libtool pkg-config make
+            autoconf \
+            automake \
+            libtool \
+            pkg-config \
+            make
 
           NDK="$ANDROID_HOME/ndk/27.2.12479018"
+
           TOOLCHAIN="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin"
+
           DEST="app/src/main/cpp/third_party/libraw"
 
           mkdir -p "$DEST/include/libraw"
@@ -158,17 +192,24 @@ jobs:
 
             SRC="$RUNNER_TEMP/LibRaw-$ABI"
 
-            git clone --depth 1 --branch 0.21.4 \
-              https://github.com/LibRaw/LibRaw.git "$SRC"
+            git clone \
+              --depth 1 \
+              --branch 0.21.4 \
+              https://github.com/LibRaw/LibRaw.git \
+              "$SRC"
 
             cd "$SRC"
+
             autoreconf --install
 
             export PATH="$TOOLCHAIN:$PATH"
+
             export CC="$TOOLCHAIN/${COMPILER}-clang"
             export CXX="$TOOLCHAIN/${COMPILER}-clang++"
+
             export AR="$TOOLCHAIN/llvm-ar"
             export RANLIB="$TOOLCHAIN/llvm-ranlib"
+
             export CFLAGS="-fPIC"
             export CXXFLAGS="-fPIC"
 
@@ -206,15 +247,24 @@ jobs:
           test -f "$DEST/lib/arm64-v8a/libraw.a"
           test -f "$DEST/lib/armeabi-v7a/libraw.a"
 
+          echo "LibRaw berhasil dibangun."
+
       # 8. Build APK
       - name: Build STARFORGE APK
+        shell: bash
         run: |
-          gradle assembleDebug --no-daemon --stacktrace
+          set -euo pipefail
+
+          gradle assembleDebug \
+            --no-daemon \
+            --stacktrace
 
       # 9. Pastikan APK tersedia
       - name: Verify APK
+        shell: bash
         run: |
           set -euo pipefail
+
           APK="$(find app/build/outputs/apk/debug \
             -name '*.apk' -print -quit)"
 
@@ -225,7 +275,7 @@ jobs:
 
           echo "APK berhasil dibuat: $APK"
 
-      # 10. Buat ZIP proyek terbaru
+      # 10. Buat ZIP source terbaru
       - name: Package STARFORGE source ZIP
         shell: bash
         run: |
@@ -244,6 +294,8 @@ jobs:
 
           test -s dist/STARFORGE-Android-Source.zip
 
+          echo "Source ZIP berhasil dibuat."
+
       # 11. Upload APK
       - name: Upload APK
         uses: actions/upload-artifact@v4
@@ -253,7 +305,7 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-      # 12. Upload ZIP proyek
+      # 12. Upload ZIP source
       - name: Upload source ZIP
         uses: actions/upload-artifact@v4
         with:
