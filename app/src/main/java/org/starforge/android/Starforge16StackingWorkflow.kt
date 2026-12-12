@@ -119,7 +119,8 @@ object Starforge16StackingWorkflow {
     fun process(
         context: Context, lightFrames: List<Uri>, method: Int,
         darkFrames: List<Uri> = emptyList(), flatFrames: List<Uri> = emptyList(),
-        biasFrames: List<Uri> = emptyList()
+        biasFrames: List<Uri> = emptyList(),
+        onProgress: (String) -> Unit = {}
     ): String {
         if (lightFrames.size < 2) return "ERROR|Minimal dua frame LIGHT diperlukan"
         if (method !in 0..RgbStackingManager.METHOD_MEDIAN_KAPPA_SIGMA_CLIPPING) return "ERROR|Metode stacking tidak valid"
@@ -130,6 +131,7 @@ object Starforge16StackingWorkflow {
         fun convertAll(items: List<Uri>, label: String): List<File>? {
             val result = mutableListOf<File>()
             for ((index, uri) in items.withIndex()) {
+                onProgress("Membaca " + label + " " + (index + 1) + "/" + items.size)
                 val converted = convert(context, uri)
                 if (converted.isFailure) {
                     failureMessage = "Gagal membaca " + label + " " + (index + 1) + ": " +
@@ -158,6 +160,7 @@ object Starforge16StackingWorkflow {
                 }
                 temporary.add(target); return target
             }
+            onProgress("Membuat master kalibrasi")
             val masterDark = master(darks, "dark")
             val masterFlat = master(flats, "flat")
             val masterBias = master(biases, "bias")
@@ -185,6 +188,7 @@ object Starforge16StackingWorkflow {
             // Star registration on downsampled luminance images.
             val registrationScale = 4
             val grayFiles = calibratedLights.mapIndexed { index, file ->
+                onProgress("Menyiapkan luminance " + (index + 1) + "/" + calibratedLights.size)
                 val gray = File(context.cacheDir, "starforge_luma_" + System.nanoTime() + "_" + index + ".pgm")
                 if (!DssNativeBridge.createLuminancePgm16(file.absolutePath, gray.absolutePath, registrationScale)) {
                     gray.delete()
@@ -195,7 +199,8 @@ object Starforge16StackingWorkflow {
             }
             // Pick the sharpest/highest-star-count frame as the registration reference,
             // rather than assuming the first imported exposure is the best one.
-            val quality = grayFiles.map { gray ->
+            val quality = grayFiles.mapIndexed { index, gray ->
+                onProgress("Menilai kualitas frame " + (index + 1) + "/" + grayFiles.size)
                 val q = DssNativeBridge.measureFrameQuality(gray.absolutePath, 1200.0, 4000)
                 if (q.size >= 4) q else doubleArrayOf(0.0, 0.0, 1.0, 0.0)
             }
@@ -211,6 +216,7 @@ object Starforge16StackingWorkflow {
             registrationReports.add("F" + (referenceIndex + 1) + ":REFERENCE_" + starCounts[referenceIndex] + "STARS_Q" + "%.3f".format(java.util.Locale.US, quality[referenceIndex][3]))
             for (index in grayFiles.indices) {
                 if (index == referenceIndex) continue
+                onProgress("Menyelaraskan bintang " + (index + 1) + "/" + grayFiles.size)
                 val fit = DssNativeBridge.registerAffine(
                     grayFiles[referenceIndex].absolutePath, grayFiles[index].absolutePath,
                     1200.0, 4000, 3.0
@@ -251,6 +257,7 @@ object Starforge16StackingWorkflow {
             val fullFrameCrop = crop.left == 0 && crop.top == 0 &&
                 crop.width == dimensions.first && crop.height == dimensions.second
             for ((index, light) in registeredLights.withIndex()) {
+                onProgress("Mengoreksi posisi frame " + (index + 1) + "/" + registeredLights.size)
                 val t = transforms[index]
                 val identity = kotlin.math.abs(t[0] - 1.0) < 1e-9 &&
                     kotlin.math.abs(t[1]) < 1e-9 && kotlin.math.abs(t[2]) < 1e-9 &&
@@ -271,11 +278,13 @@ object Starforge16StackingWorkflow {
             }
 
             val output = File(context.getExternalFilesDir(null), "STARFORGE_Stacked16_" + System.currentTimeMillis() + ".ppm")
+            onProgress("Menggabungkan " + alignedLights.size + " frame 16-bit — tahap integrasi")
             val result = RgbStacking16Manager.stack(alignedLights, output, method)
             if (!result.startsWith("OK|")) { output.delete(); return result }
             val fits = File(output.parentFile, output.nameWithoutExtension + ".fits")
             val tiff = File(output.parentFile, output.nameWithoutExtension + ".tif")
             try {
+                onProgress("Mengekspor hasil FITS dan TIFF")
                 StarforgeExport16.exportFits(output, fits)
                 StarforgeExport16.exportTiff(output, tiff)
             } catch (exportError: Exception) {
