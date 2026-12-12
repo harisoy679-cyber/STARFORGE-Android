@@ -6,6 +6,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
+import android.provider.DocumentsContract
 import java.io.File
 import java.io.IOException
 
@@ -15,6 +16,28 @@ import java.io.IOException
  * hand-off that makes the generated FITS/TIFF accessible to other apps.
  */
 object StarforgeOutputPublisher {
+    /** Create the exported file inside a user-selected SAF folder. */
+    @Throws(IOException::class)
+    fun publishToTree(context: Context, source: File, mimeType: String, treeUri: Uri): Uri {
+        require(source.isFile && source.length() > 0L) { "File hasil tidak ditemukan atau kosong" }
+        val resolver = context.contentResolver
+        val rootId = try { DocumentsContract.getTreeDocumentId(treeUri) }
+            catch (e: Exception) { throw IOException("Folder output tidak valid", e) }
+        val root = DocumentsContract.buildDocumentUriUsingTree(treeUri, rootId)
+        val created = DocumentsContract.createDocument(resolver, root, mimeType, source.name)
+            ?: throw IOException("Tidak dapat membuat file pada folder output yang dipilih")
+        try {
+            resolver.openOutputStream(created, "w")?.use { output ->
+                source.inputStream().buffered().use { input -> input.copyTo(output, 1024 * 1024) }
+            } ?: throw IOException("Tidak dapat membuka file tujuan")
+            return created
+        } catch (error: Exception) {
+            try { DocumentsContract.deleteDocument(resolver, created) } catch (_: Exception) {}
+            if (error is IOException) throw error
+            throw IOException("Gagal menyalin hasil: ${error.message ?: "kesalahan I/O"}", error)
+        }
+    }
+
     @Throws(IOException::class)
     fun publish(context: Context, source: File, mimeType: String): Uri {
         require(source.isFile && source.length() > 0L) { "File hasil tidak ditemukan atau kosong" }
