@@ -2,6 +2,7 @@
     <application
         android:allowBackup="false"
         android:label="STARFORGE"
+        android:icon="@drawable/starforge_logo"
         android:supportsRtl="true"
         android:theme="@android:style/Theme.Material.Light.NoActionBar">
         <activity
