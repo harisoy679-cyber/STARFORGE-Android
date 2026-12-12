@@ -2,7 +2,7 @@
 
 STARFORGE is an independent Android astrophotography processing and stacking application. Its goal is to reach feature and output-quality parity with desktop [DeepSkyStacker (DSS)](https://github.com/deepskystacker/DSS), while using an Android-native interface and processing pipeline.
 
-> **Development status:** active, incomplete DSS-compatibility project. Current components include 16-bit DNG decoding through LibRaw, limited monochrome 16-bit FITS import, RGB calibration, basic affine star registration/alignment, Average/Median/Sigma Clipping stacking, and 16-bit TIFF export. The original DSS processing kernel is not yet fully ported. STARFORGE must not be described as DSS-equivalent until the compatibility gates in [the DSS port audit](docs/DSS_PORT_AUDIT.md) pass.
+> **Development status:** active, incomplete DSS-compatibility project. Current components include 16-bit DNG decoding through LibRaw, limited monochrome 16-bit FITS import, RGB calibration, basic affine star registration/alignment, Average/Median/MAD Sigma Clipping/Kappa-Sigma/Median Kappa-Sigma stacking, and 16-bit TIFF export. The original DSS processing kernel is not yet fully ported. STARFORGE must not be described as DSS-equivalent until the compatibility gates in [the DSS port audit](docs/DSS_PORT_AUDIT.md) pass.
 
 ## Targets
 
@@ -25,7 +25,7 @@ STARFORGE is an independent Android astrophotography processing and stacking app
 3. Optionally create master DARK/FLAT/BIAS frames and calibrate LIGHT frames using median-normalized 16-bit flat correction.
 4. Detect stars in downsampled luminance frames and estimate a basic affine transform.
 5. Warp frames to a common valid region.
-6. Stack with Average, Median, or iterative MAD-based Sigma Clipping.
+6. Stack with Average, Median, iterative MAD-based Sigma Clipping, Mean-centered Kappa-Sigma, or robust Median Kappa-Sigma rejection.
 7. Export using the available 16-bit output/export path.
 
 ## Important limitations
