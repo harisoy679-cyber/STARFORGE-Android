@@ -309,8 +309,7 @@ jobs:
           while IFS= read -r lib; do
             bytes="$(unzip -p "$APK" "$lib" | wc -c)"
             printf '%12s bytes  %s\n' "$bytes" "$lib"
-          done < <(unzip -Z1 "$APK" | grep -E '^lib/.*\.so
-
+          done < <(unzip -Z1 "$APK" | grep -E '^lib/.*\.so$' || true)
           echo "=== REQUIRED ENGINE LIBRARY CHECK ==="
           for abi in arm64-v8a armeabi-v7a; do
             if unzip -Z1 "$APK" | grep -qx "lib/$abi/libstarforge_native.so"; then
