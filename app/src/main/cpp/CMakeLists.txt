@@ -2,6 +2,21 @@ cmake_minimum_required(VERSION 3.22.1)
 
 project(starforge_native LANGUAGES CXX)
 
+# DSS itself now uses the Skyshot C++ astrometric pipeline for its plate-solving
+# path. Pin the exact upstream revision so Android builds are reproducible.
+include(FetchContent)
+set(SKYSHOT_BUILD_CLI OFF CACHE BOOL "" FORCE)
+set(SKYSHOT_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+set(SKYSHOT_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
+set(SKYSHOT_INSTALL OFF CACHE BOOL "" FORCE)
+FetchContent_Declare(
+    skyshot
+    GIT_REPOSITORY https://github.com/perdrix52/skyshot-solver.git
+    GIT_TAG 97f65a400852ff4cc3aba0328910509a34e4fbdc
+    GIT_SHALLOW FALSE
+)
+FetchContent_MakeAvailable(skyshot)
+
 set(LIBRAW_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/third_party/libraw")
 
 add_library(libraw STATIC IMPORTED)
@@ -32,4 +47,4 @@ target_compile_options(starforge_native PRIVATE
     -fno-math-errno
 )
 
-target_link_libraries(starforge_native PRIVATE libraw z android log)
+target_link_libraries(starforge_native PRIVATE libraw skyshot z android log)
