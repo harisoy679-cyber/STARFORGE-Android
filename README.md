@@ -1,11 +1,8 @@
 # STARFORGE for Android
 
-An independent Android astrophotography stacking application whose planned native processing core is adapted from the
-[DeepSkyStacker (DSS)](https://github.com/deepskystacker/DSS) project.
+STARFORGE is an independent Android astrophotography processing and stacking application. Its goal is to reach feature and output-quality parity with desktop [DeepSkyStacker (DSS)](https://github.com/deepskystacker/DSS), while using an Android-native interface and processing pipeline.
 
-> **Development status:** bootstrap scaffold only. The Android shell and JNI/CMake boundary are present; the DSS
-> processing engine has **not** yet been ported or linked. No star detection, registration, calibration, or stacking
-> functionality is claimed by this starter.
+> **Development status:** active, incomplete DSS-compatibility project. Current components include 16-bit DNG decoding through LibRaw, limited monochrome 16-bit FITS import, RGB calibration, basic affine star registration/alignment, Average/Median/Sigma Clipping stacking, and 16-bit TIFF export. The original DSS processing kernel is not yet fully ported. STARFORGE must not be described as DSS-equivalent until the compatibility gates in [the DSS port audit](docs/DSS_PORT_AUDIT.md) pass.
 
 ## Targets
 
@@ -15,33 +12,39 @@ An independent Android astrophotography stacking application whose planned nativ
 ## Technology
 
 - Kotlin + Android Gradle Plugin
-- C++23 native layer via Android NDK
-- JNI boundary
-- CMake
-- GitHub Actions APK build
+- C++23 native processing via Android NDK
+- JNI + CMake
+- LibRaw for camera RAW/DNG decoding
+- GitHub Actions for native tests and APK packaging
 
-## Repository layout
+## Current processing pipeline
 
-```text
-app/
-  src/main/
-    cpp/                 # Native bridge and future DSS adapter
-    java/.../             # Kotlin Android shell
-    AndroidManifest.xml
-cmake/                   # Android-specific CMake helpers
-licenses/                # Upstream and dependency notices
-.github/workflows/       # CI APK build
-```
+1. Import supported DNG, image, or limited monochrome 16-bit FITS frames.
+2. Convert supported inputs to a common 16-bit RGB working representation.
+3. Optionally create master DARK/FLAT/BIAS frames and calibrate LIGHT frames.
+4. Detect stars in downsampled luminance frames and estimate a basic affine transform.
+5. Warp frames to a common valid region.
+6. Stack with Average, Median, or iterative MAD-based Sigma Clipping.
+7. Export using the available 16-bit output/export path.
+
+## Important limitations
+
+- The registration and calibration components are independent STARFORGE implementations, not full DSS kernel ports.
+- FITS import is limited to 2D monochrome BITPIX=16 primary-HDU images.
+- DSS-grade pattern matching, distortion models, background calibration, cosmetic correction, drizzle, comet mode, and full weighting/rejection choices are not yet implemented.
+- Android device performance and numerical parity against desktop DSS remain unverified.
+
+See [docs/DSS_PORT_AUDIT.md](docs/DSS_PORT_AUDIT.md) for the detailed gap list and measurable release gates.
 
 ## Build locally
 
-Install JDK 17, Android SDK (platform 35), Android NDK, CMake 3.22.1, and Gradle 8.11.1.
+Install JDK 17, Android SDK (platform 35), Android NDK, CMake 3.22.1, and a compatible Gradle installation.
 
 ```bash
 gradle assembleDebug
 ```
 
-The APK is produced at:
+The debug APK is produced at:
 
 ```text
 app/build/outputs/apk/debug/app-debug.apk
@@ -49,34 +52,10 @@ app/build/outputs/apk/debug/app-debug.apk
 
 ## Build on GitHub
 
-Push this project to a new GitHub repository. The workflow
-`.github/workflows/android.yml` builds a debug APK containing both configured ABIs and uploads it as an artifact.
-
-## Native engine porting plan
-
-1. Establish a reproducible Android NDK build of the JNI shell.
-2. Inventory DSS kernel source files and all direct/indirect Qt and third-party dependencies.
-3. Define a small platform-neutral adapter API around DSS image loading, registration, calibration, and stacking.
-4. Replace or isolate desktop-only Qt facilities where necessary; do not remove Qt dependencies blindly.
-5. Audit SIMD paths: x86 AVX code cannot be compiled as ARM instructions. Keep a portable implementation and add ARM NEON optimizations only after correctness tests.
-6. Port and validate dependencies individually for both ABIs.
-7. Add DNG/TIFF/FITS test fixtures and compare results against desktop DSS.
-8. Implement memory-bounded processing, cancellation, progress callbacks, and safe temporary-file handling.
-
-## Important source audit findings
-
-The inspected upstream DSS CMake files currently declare C++23 and require Qt 6.12.1 plus several third-party
-packages. The kernel target itself links Qt modules and has AVX-specific source groups. Therefore, the kernel is
-**not** a drop-in standalone Android library. The correct next step is a dependency and source-boundary audit,
-followed by incremental porting and tests.
-
-Do not claim a full DSS port until the original processing routines are actually compiled and exercised on-device.
+The workflow `.github/workflows/unpack-starter.yml` runs native regression tests, builds LibRaw for Android, builds and verifies the APK, then packages the source ZIP and uploads artifacts.
 
 ## Licensing
 
-DSS source is distributed under the BSD 3-Clause License. See [`licenses/LICENSE-DSS.txt`](licenses/LICENSE-DSS.txt).
-Retain upstream copyright notices and license text in source and binary distributions. Each bundled dependency
-must retain and satisfy its own license; DSS's license does not relicense third-party dependencies.
+DSS source is distributed under the BSD 3-Clause License. See [LICENSE-DSS.txt](licenses/LICENSE-DSS.txt). Retain upstream copyright notices and license text in source and binary distributions. Every bundled dependency must retain and satisfy its own license; DSS's license does not relicense third-party dependencies.
 
-STARFORGE is an independent project name and is not an official DeepSkyStacker product. Do not use DSS names or
-contributors to imply endorsement.
+STARFORGE is an independent project and is not an official DeepSkyStacker product. Do not imply DSS endorsement.
