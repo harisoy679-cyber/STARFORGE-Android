@@ -113,38 +113,96 @@ class MainActivity : Activity() {
             return body
         }
 
-        // 0 — HOME
+        // 0 — HOME: editorial dashboard inspired by the approved Minimal Dark concept.
         val home = page()
-        home.addView(label("Astrophotography workspace", 21f, white, true))
-        home.addView(label("Manage your frames and build a clean, high-quality integration.", 12f, muted, false), margin(0, 5, 0, 16))
+        val hero = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(18), dp(18), dp(18), dp(18))
+            background = GradientDrawable(
+                GradientDrawable.Orientation.TL_BR,
+                intArrayOf(Color.rgb(37, 39, 51), Color.rgb(23, 25, 33), Color.rgb(20, 23, 30))
+            ).apply { cornerRadius = dp(18).toFloat() }
+        }
+        val heroTop = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        heroTop.addView(label("DEEP-SKY WORKSPACE", 10f, accent, true), LinearLayout.LayoutParams(0, -2, 1f))
+        heroTop.addView(label("● READY", 10f, Color.rgb(151, 190, 165), true).apply {
+            setPadding(dp(9), dp(5), dp(9), dp(5))
+            background = rounded(Color.rgb(39, 53, 48), 20)
+        })
+        hero.addView(heroTop)
+        hero.addView(label("STARFORGE", 27f, white, true), margin(0, 13, 0, 2))
+        hero.addView(label("Turn your light frames into a detailed integration.", 13f, muted, false), margin(0, 0, 0, 15))
+        val heroStats = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        fun stat(value: String, caption: String): LinearLayout {
+            return LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(11), dp(9), dp(11), dp(9))
+                background = rounded(Color.rgb(31, 34, 43), 11)
+                addView(label(value, 18f, white, true))
+                addView(label(caption, 9f, muted, false), margin(0, 2, 0, 0))
+            }
+        }
+        heroStats.addView(stat("16-bit", "PROCESSING"), LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = dp(7) })
+        heroStats.addView(stat("RAW", "DNG SUPPORT"), LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = dp(7) })
+        heroStats.addView(stat("4", "FRAME TYPES"), LinearLayout.LayoutParams(0, -2, 1f))
+        hero.addView(heroStats)
+        home.addView(hero, margin(0, 2, 0, 18))
+
+        home.addView(sectionTitle("YOUR SESSION"))
         val session = card()
-        session.addView(label("CURRENT SESSION", 10f, accent, true))
-        totalCount = label("0 images loaded", 25f, white, true)
-        session.addView(totalCount, margin(0, 7, 0, 3))
-        session.addView(label("LIGHT, DARK, FLAT and BIAS frames", 11f, muted, false))
-        home.addView(session, margin(0, 0, 0, 12))
+        val sessionHeader = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val sessionInfo = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        sessionInfo.addView(label("Imported frames", 11f, muted, false))
+        totalCount = label("0 images loaded", 23f, white, true)
+        sessionInfo.addView(totalCount, margin(0, 3, 0, 0))
+        sessionHeader.addView(sessionInfo, LinearLayout.LayoutParams(0, -2, 1f))
+        sessionHeader.addView(label("LIBRARY  ›", 10f, accent, true).apply {
+            setPadding(dp(10), dp(8), dp(10), dp(8))
+            background = rounded(Color.rgb(39, 42, 52), 9)
+            setOnClickListener { showPage(1, pageViews) }
+        })
+        session.addView(sessionHeader)
+        session.addView(label("Light · Dark · Flat · Bias", 10f, muted, false), margin(0, 8, 0, 0))
+        home.addView(session, margin(0, 0, 0, 18))
 
         home.addView(sectionTitle("WORKSPACE"))
-        val framesAction = actionButton("FRAME LIBRARY     ›", Color.rgb(35, 38, 46)).apply {
-            gravity = Gravity.CENTER_VERTICAL
-            setOnClickListener { showPage(1, pageViews) }
+        fun destinationCard(icon: String, title: String, subtitle: String, pageIndex: Int): LinearLayout {
+            val tile = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(14), dp(13), dp(13), dp(13))
+                background = rounded(Color.rgb(26, 29, 37), 14)
+                isClickable = true
+                isFocusable = true
+                setOnClickListener { showPage(pageIndex, pageViews) }
+            }
+            val glyph = label(icon, 20f, accent, true).apply {
+                gravity = Gravity.CENTER
+                background = rounded(Color.rgb(43, 44, 57), 11)
+            }
+            tile.addView(glyph, LinearLayout.LayoutParams(dp(43), dp(43)))
+            val copy = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+            copy.addView(label(title, 14f, white, true))
+            copy.addView(label(subtitle, 10f, muted, false), margin(0, 3, 0, 0))
+            tile.addView(copy, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(12) })
+            tile.addView(label("›", 24f, accent, false))
+            return tile
         }
-        val studioAction = actionButton("PROCESSING STUDIO     ›", Color.rgb(35, 38, 46)).apply {
-            gravity = Gravity.CENTER_VERTICAL
-            setOnClickListener { showPage(2, pageViews) }
-        }
-        val liveAction = actionButton("LIVE STACKING     ›", Color.rgb(35, 38, 46)).apply {
-            gravity = Gravity.CENTER_VERTICAL
-            setOnClickListener { showPage(3, pageViews) }
-        }
-        home.addView(framesAction, margin(0, 0, 0, 8))
-        home.addView(studioAction, margin(0, 0, 0, 8))
-        home.addView(liveAction, margin(0, 0, 0, 16))
-        home.addView(sectionTitle("ENGINE STATUS"))
+        home.addView(destinationCard("▦", "Frame Library", "Organize light and calibration frames", 1), margin(0, 0, 0, 9))
+        home.addView(destinationCard("✧", "Processing Studio", "Alignment, calibration and stack method", 2), margin(0, 0, 0, 9))
+        home.addView(destinationCard("◉", "Live Stacking", "Watch the integration build progressively", 3), margin(0, 0, 0, 18))
+
+        home.addView(sectionTitle("ENGINE OVERVIEW"))
         val statusCard = card()
         engineStatus = label("Checking native core…", 13f, white, true)
         statusCard.addView(engineStatus)
-        statusCard.addView(label("RAW conversion · Calibration · Star registration · 16-bit integration", 11f, muted, false), margin(0, 6, 0, 0))
+        statusCard.addView(label("RAW conversion  ·  Calibration  ·  Star registration  ·  16-bit integration", 10f, muted, false), margin(0, 6, 0, 0))
         home.addView(statusCard)
 
         // 1 — FRAME LIBRARY
