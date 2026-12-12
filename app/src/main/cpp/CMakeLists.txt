@@ -20,6 +20,36 @@ FetchContent_GetProperties(skyshot)
 if(NOT skyshot_POPULATED)
     FetchContent_Populate(skyshot)
 endif()
+
+# Android NDK r27 libc++ does not provide floating-point std::from_chars.
+# Patch Skyshot's small decimal parser in the fetched build tree to use
+# strtod after its own strict grammar validation. This keeps the upstream
+# source pinned and avoids maintaining a fork just for this portability fix.
+set(SKYSHOT_COMMON_CPP "${skyshot_SOURCE_DIR}/cpp/src/common.cpp")
+file(READ "${SKYSHOT_COMMON_CPP}" SKYSHOT_COMMON_CONTENT)
+set(SKYSHOT_FROM_CHARS_BLOCK [=[
+  auto r = std::from_chars(norm.data(), norm.data() + norm.size(), v);
+  if (r.ec == std::errc::result_out_of_range) {
+    // Overflow -> inf, underflow -> 0 (as Rust does).
+    v = std::strtod(norm.c_str(), nullptr);
+  } else if (r.ec != std::errc()) {
+    return std::nullopt;
+  }
+]=])
+set(SKYSHOT_STRTOD_BLOCK [=[
+  char* parseEnd = nullptr;
+  v = std::strtod(norm.c_str(), &parseEnd);
+  if (parseEnd != norm.c_str() + norm.size()) {
+    return std::nullopt;
+  }
+]=])
+string(FIND "${SKYSHOT_COMMON_CONTENT}" "${SKYSHOT_FROM_CHARS_BLOCK}" SKYSHOT_FROM_CHARS_OFFSET)
+if(SKYSHOT_FROM_CHARS_OFFSET EQUAL -1)
+    message(FATAL_ERROR "Skyshot parse_f64 compatibility patch no longer matches pinned upstream source")
+endif()
+string(REPLACE "${SKYSHOT_FROM_CHARS_BLOCK}" "${SKYSHOT_STRTOD_BLOCK}" SKYSHOT_COMMON_CONTENT "${SKYSHOT_COMMON_CONTENT}")
+file(WRITE "${SKYSHOT_COMMON_CPP}" "${SKYSHOT_COMMON_CONTENT}")
+
 add_subdirectory("${skyshot_SOURCE_DIR}/cpp" "${skyshot_BINARY_DIR}/cpp")
 
 set(LIBRAW_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/third_party/libraw")
