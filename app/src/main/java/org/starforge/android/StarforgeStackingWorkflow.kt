@@ -51,7 +51,7 @@ object StarforgeStackingWorkflow {
                 return result
             }
 
-            "$result|${outputFile.length()}"
+            "$result|${outputFile.absolutePath}|${outputFile.length()}"
 
         } catch (error: Exception) {
             "ERROR|${error.message ?: "Stacking gagal"}"
