@@ -20,7 +20,7 @@ int main() {
  std::vector<std::vector<std::uint16_t>> hot={{65535,400,900},{1234,400,900},{1234,400,900},{1234,400,900},{1234,400,900}};
  p.clear(); for(const auto& f:hot)p.push_back(f.data());
  assert(starforge::stackRgbFrames16(p,1,2,out)); assert(out[0]==1234&&out[1]==400&&out[2]==900);
- assert(!starforge::stackRgbFrames16(p,1,-1,out));
+ assert(!starforge::stackRgbFrames16(p,1,-1,out));\n assert(!starforge::stackRgbFrames16(p,1,5,out));
  assert(!starforge::stackRgbFrames16(p,0,0,out)); assert(!starforge::stackRgbFrames16(p,1,0,nullptr));
  std::vector<const std::uint16_t*> nulls={nullptr,nullptr}; assert(!starforge::stackRgbFrames16(nulls,1,0,out));
  std::vector<const std::uint16_t*> one={hot.front().data()}; assert(!starforge::stackRgbFrames16(one,1,0,out));
@@ -58,5 +58,5 @@ int main() {
  assert(!starforge::medianFromHistogram16(hist,0,flatMedian));
  hist[10]=1;
  assert(!starforge::medianFromHistogram16(hist,2,flatMedian));
- std::cout<<"PASS: Average, Median, MAD Sigma Clipping, Kappa-Sigma Clipping, outlier rejection, even median, flat normalization histogram, full-range stress and invalid-input checks\n";
+ std::cout<<"PASS: Average, Median, MAD Sigma Clipping, Kappa-Sigma and Median Kappa-Sigma Clipping, outlier rejection, even median, flat normalization histogram, full-range stress and invalid-input checks\n";
 }
