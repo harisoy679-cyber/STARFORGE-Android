@@ -137,7 +137,7 @@ Java_org_starforge_android_NativeBridge_stackRgbPpm16Files(
         return makeResult16(env, "ERROR|At least two frames required");
     }
 
-    if (method < 0 || method > 3) {
+    if (method < 0 || method > 4) {
         return makeResult16(env, "ERROR|Invalid stacking method");
     }
 
