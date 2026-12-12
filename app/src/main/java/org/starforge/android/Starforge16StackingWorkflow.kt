@@ -297,7 +297,9 @@ object Starforge16StackingWorkflow {
                 }
             }
 
-            val output = File(context.getExternalFilesDir(null), "STARFORGE_Stacked16_" + System.currentTimeMillis() + ".ppm")
+            // Keep the full-resolution PPM preview in cache, not the user's
+            // permanent output folder. FITS/TIFF are the exported deliverables.
+            val output = File(context.cacheDir, "STARFORGE_Stacked16_" + System.currentTimeMillis() + ".ppm")
             onProgress("Menggabungkan " + alignedLights.size + " frame 16-bit — tahap integrasi")
             val result = RgbStacking16Manager.stack(alignedLights, output, method)
             if (!result.startsWith("OK|")) { output.delete(); return result }
@@ -340,8 +342,7 @@ object Starforge16StackingWorkflow {
                 // working buffers and must not accumulate in user storage.
                 if (enhanced.exists()) enhanced.delete()
                 if (gradientCorrected.exists()) gradientCorrected.delete()
-                if (output.exists()) output.delete()
-            }
+                        }
             result + "|REGISTERED|" + registrationReports.joinToString(",") +
                 "|CROP:" + crop.width + "x" + crop.height +
                 "|BACKGROUND:" + (exportSource == gradientCorrected) + "|OPENCV:" + (finalSource == enhanced) + "|FITS:" + fits.absolutePath + "|TIFF:" + tiff.absolutePath
