@@ -208,15 +208,43 @@ class MainActivity : Activity() {
         // 1 — FRAME LIBRARY
         val framePage = page()
         framePage.addView(label("Frame library", 21f, white, true))
-        framePage.addView(label("Import source exposures and optional calibration frames.", 12f, muted, false), margin(0, 5, 0, 14))
+        framePage.addView(label("Build and organize the image set for one integration session.", 12f, muted, false), margin(0, 5, 0, 13))
+        val libraryIntro = card()
+        libraryIntro.addView(label("SOURCE FRAME SET", 10f, accent, true))
+        libraryIntro.addView(label("LIGHT frames are the main exposures. DARK, FLAT and BIAS frames are optional calibration data.", 11f, muted, false), margin(0, 6, 0, 0))
+        libraryIntro.addView(label("DNG  ·  JPEG  ·  MULTI-FILE IMPORT", 9f, accent, true), margin(0, 10, 0, 0))
+        framePage.addView(libraryIntro, margin(0, 0, 0, 13))
+        framePage.addView(sectionTitle("FRAME GROUPS"))
         FrameType.values().forEach { type ->
-            framePage.addView(createFrameCard(type), margin(0, 0, 0, 9))
+            framePage.addView(createFrameCard(type), margin(0, 0, 0, 10))
         }
 
         // 2 — PROCESSING STUDIO
         val processPage = page()
         processPage.addView(label("Processing studio", 21f, white, true))
-        processPage.addView(label("Configure the integration pipeline.", 12f, muted, false), margin(0, 5, 0, 14))
+        processPage.addView(label("Set the integration method and prepare the processing pipeline.", 12f, muted, false), margin(0, 5, 0, 13))
+        val pipeline = card()
+        pipeline.addView(label("PROCESSING PIPELINE", 10f, accent, true))
+        val pipelineRows = listOf(
+            "01  Frame preparation" to "Decode RAW / JPEG source frames",
+            "02  Star registration" to "Detect stars and align exposures",
+            "03  Calibration" to "Apply available DARK / FLAT / BIAS",
+            "04  Integration" to "Combine registered pixels in 16-bit"
+        )
+        pipelineRows.forEachIndexed { index, pair ->
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(0, dp(8), 0, dp(7))
+            }
+            row.addView(label(pair.first, 12f, white, true))
+            row.addView(label(pair.second, 10f, muted, false), margin(0, 2, 0, 0))
+            pipeline.addView(row)
+            if (index != pipelineRows.lastIndex) {
+                val line = android.view.View(this).apply { setBackgroundColor(Color.rgb(48, 50, 60)) }
+                pipeline.addView(line, LinearLayout.LayoutParams(-1, dp(1)))
+            }
+        }
+        processPage.addView(pipeline, margin(0, 0, 0, 12))
         val profile = card()
         profile.addView(label("STACK METHOD", 10f, accent, true))
         val methods = listOf("Average", "Median", "Sigma Clipping", "Kappa-Sigma Clipping", "Median Kappa-Sigma")
@@ -262,7 +290,24 @@ class MainActivity : Activity() {
         // 3 — LIVE STACKING (separate destination, not embedded in processing).
         val livePage = page()
         livePage.addView(label("Live stacking", 21f, white, true))
-        livePage.addView(label("Progressive integration preview from the imported LIGHT sequence.", 12f, muted, false), margin(0, 5, 0, 14))
+        livePage.addView(label("Monitor the progressive integration of the imported LIGHT sequence.", 12f, muted, false), margin(0, 5, 0, 13))
+        val liveOverview = card()
+        liveOverview.addView(label("LIVE INTEGRATION", 10f, accent, true))
+        liveOverview.addView(label("Progressive frame registration", 15f, white, true), margin(0, 6, 0, 0))
+        liveOverview.addView(label("A preview is refreshed as accepted frames are aligned and combined. This session uses the LIGHT group from Frame Library.", 11f, muted, false), margin(0, 5, 0, 0))
+        val liveStats = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        listOf("LIGHT" to "SOURCE", "ALIGN" to "REGISTER", "16-BIT" to "OUTPUT").forEach { pair ->
+            val statBox = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(9), dp(8), dp(8), dp(8))
+                background = rounded(Color.rgb(34, 36, 46), 10)
+                addView(label(pair.first, 12f, white, true))
+                addView(label(pair.second, 8f, muted, true), margin(0, 2, 0, 0))
+            }
+            liveStats.addView(statBox, LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = dp(6) })
+        }
+        liveOverview.addView(liveStats, margin(0, 12, 0, 0))
+        livePage.addView(liveOverview, margin(0, 0, 0, 12))
         val liveCard = card()
         liveCard.addView(label("SESSION STATUS", 10f, accent, true))
         val liveStatus = label("Ready · waiting for LIGHT frames", 13f, white, true)
@@ -277,7 +322,11 @@ class MainActivity : Activity() {
         // 4 — SETTINGS & DIAGNOSTICS
         val settingsPage = page()
         settingsPage.addView(label("Settings", 21f, white, true))
-        settingsPage.addView(label("Output destination and file diagnostics.", 12f, muted, false), margin(0, 5, 0, 14))
+        settingsPage.addView(label("Manage where integrations are saved and inspect source files.", 12f, muted, false), margin(0, 5, 0, 13))
+        val preferencesCard = card()
+        preferencesCard.addView(label("WORKSPACE PREFERENCES", 10f, accent, true))
+        preferencesCard.addView(label("STARFORGE keeps temporary processing data separate from exported results. Choose a permanent destination below.", 11f, muted, false), margin(0, 6, 0, 0))
+        settingsPage.addView(preferencesCard, margin(0, 0, 0, 12))
         val outputCard = card()
         outputCard.addView(label("OUTPUT FOLDER", 10f, accent, true))
         outputFolderStatus = label("Default: Pictures/STARFORGE", 12f, white, true)
@@ -786,10 +835,16 @@ class MainActivity : Activity() {
             gravity = Gravity.CENTER_VERTICAL
         }
 
-        header.addView(
-            label(type.title, 16f, white, true),
-            LinearLayout.LayoutParams(0, dp(36), 1f)
-        )
+        val typeSubtitle = when (type) {
+            FrameType.LIGHT -> "Main exposures used for stacking"
+            FrameType.DARK -> "Sensor noise and thermal signal"
+            FrameType.FLAT -> "Vignetting and dust correction"
+            FrameType.BIAS -> "Readout offset calibration"
+        }
+        val titleBlock = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        titleBlock.addView(label(type.title, 15f, white, true))
+        titleBlock.addView(label(typeSubtitle, 9f, muted, false), margin(0, 2, 0, 0))
+        header.addView(titleBlock, LinearLayout.LayoutParams(0, -2, 1f))
 
         val count = label("0 files", 12f, accent, true)
 
