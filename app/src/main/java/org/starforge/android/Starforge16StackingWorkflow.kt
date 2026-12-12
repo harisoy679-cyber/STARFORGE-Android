@@ -33,11 +33,18 @@ object Starforge16StackingWorkflow {
                     if (c == '#'.code) { while (input.read() != '\n'.code) {} }
                 } while (c >= 0 && c.toChar().isWhitespace())
                 while (c >= 0 && !c.toChar().isWhitespace()) { b.append(c.toChar()); c = input.read() }
+                // CRLF is one logical header separator; consume the LF so it
+                // cannot be mistaken for the first byte of 16-bit pixel data.
+                if (c == '\r'.code && input.markSupported()) {
+                    input.mark(1)
+                    if (input.read() != '\n'.code) input.reset()
+                }
                 return b.toString()
             }
             require(token() == "P6") { "Header PPM tidak valid" }
             val w = token().toInt()
             val h = token().toInt()
+            require(w > 0 && h > 0) { "Dimensi PPM tidak valid" }
             require(token() == "65535") { "Frame bukan PPM 16-bit" }
             return w to h
         }
