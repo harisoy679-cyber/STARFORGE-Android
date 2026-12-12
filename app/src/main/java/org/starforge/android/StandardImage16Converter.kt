@@ -31,9 +31,9 @@ object StandardImage16Converter {
                     image.getPixels(pixels, 0, w, 0, y, w, 1)
                     var p = 0
                     for (argb in pixels) {
-                        bytes[p++] = 0; bytes[p++] = ((argb ushr 16) and 0xff).toByte()
-                        bytes[p++] = 0; bytes[p++] = ((argb ushr 8) and 0xff).toByte()
-                        bytes[p++] = 0; bytes[p++] = (argb and 0xff).toByte()
+                        bytes[p++] = ((argb ushr 16) and 0xff).toByte(); bytes[p++] = ((argb ushr 16) and 0xff).toByte()
+                        bytes[p++] = ((argb ushr 8) and 0xff).toByte(); bytes[p++] = ((argb ushr 8) and 0xff).toByte()
+                        bytes[p++] = (argb and 0xff).toByte(); bytes[p++] = (argb and 0xff).toByte()
                     }
                     out.write(bytes)
                 }
