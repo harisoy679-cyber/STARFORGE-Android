@@ -195,18 +195,20 @@ object Starforge16StackingWorkflow {
             }
             // Pick the sharpest/highest-star-count frame as the registration reference,
             // rather than assuming the first imported exposure is the best one.
-            val starCounts = grayFiles.map { gray ->
-                DssNativeBridge.detectStars(gray.absolutePath, 1200.0, 4000).size / 3
+            val quality = grayFiles.map { gray ->
+                val q = DssNativeBridge.measureFrameQuality(gray.absolutePath, 1200.0, 4000)
+                if (q.size >= 4) q else doubleArrayOf(0.0, 0.0, 1.0, 0.0)
             }
-            val referenceIndex = starCounts.indices.maxByOrNull { starCounts[it] } ?: 0
-            if (starCounts[referenceIndex] < 8) {
-                return "ERROR|Tidak ditemukan cukup bintang untuk registrasi pada seluruh LIGHT"
+            val starCounts = quality.map { it[0].toInt() }
+            val referenceIndex = quality.indices.maxByOrNull { quality[it][3] } ?: 0
+            if (starCounts[referenceIndex] < 8 || quality[referenceIndex][3] <= 0.0) {
+                return "ERROR|Tidak ditemukan cukup bintang tajam untuk registrasi pada seluruh LIGHT"
             }
             val transforms = mutableListOf(doubleArrayOf(1.0, 0.0, 0.0, 0.0, 1.0, 0.0))
             val registrationReports = mutableListOf<String>()
             val registeredLights = mutableListOf<File>()
             registeredLights.add(calibratedLights[referenceIndex])
-            registrationReports.add("F" + (referenceIndex + 1) + ":REFERENCE_" + starCounts[referenceIndex] + "STARS")
+            registrationReports.add("F" + (referenceIndex + 1) + ":REFERENCE_" + starCounts[referenceIndex] + "STARS_Q" + "%.3f".format(java.util.Locale.US, quality[referenceIndex][3]))
             for (index in grayFiles.indices) {
                 if (index == referenceIndex) continue
                 val fit = DssNativeBridge.registerAffine(
@@ -214,7 +216,7 @@ object Starforge16StackingWorkflow {
                     1200.0, 4000, 3.0
                 )
                 if (fit.size < 8) {
-                    registrationReports.add("F" + (index + 1) + ":REJECTED_NO_MATCH")
+                    registrationReports.add("F" + (index + 1) + ":REJECTED_NO_MATCH_Q" + "%.3f".format(java.util.Locale.US, quality[index][3]))
                     continue
                 }
                 val inliers = fit[6].toInt()
@@ -227,7 +229,7 @@ object Starforge16StackingWorkflow {
                     scaleX in 0.80..1.20 && scaleY in 0.80..1.20 &&
                     fit.take(6).all { it.isFinite() }
                 if (!valid) {
-                    registrationReports.add("F" + (index + 1) + ":REJECTED_" + inliers + "of" + matches)
+                    registrationReports.add("F" + (index + 1) + ":REJECTED_" + inliers + "of" + matches + "_Q" + "%.3f".format(java.util.Locale.US, quality[index][3]))
                     continue
                 }
                 transforms.add(doubleArrayOf(
@@ -235,7 +237,7 @@ object Starforge16StackingWorkflow {
                     fit[3], fit[4], fit[5] * registrationScale
                 ))
                 registeredLights.add(calibratedLights[index])
-                registrationReports.add("F" + (index + 1) + ":KEEP_" + inliers + "of" + matches)
+                registrationReports.add("F" + (index + 1) + ":KEEP_" + inliers + "of" + matches + "_Q" + "%.3f".format(java.util.Locale.US, quality[index][3]))
             }
             if (registeredLights.size < 2) {
                 return "ERROR|Frame yang lolos registrasi kurang dari dua. Laporan: " +
