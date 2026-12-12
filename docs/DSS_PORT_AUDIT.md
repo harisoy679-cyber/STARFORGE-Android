@@ -1,34 +1,44 @@
-# STARFORGE Android DSS Port Status
+# STARFORGE Android DSS Compatibility Audit
 
 Upstream reference: https://github.com/deepskystacker/DSS
-Upstream branch inspected: master, tree revision `51b86ddbfe74e60ce2b0709ce99a7d6c629f7bea`.
-License: BSD-3-Clause; see [LICENSE-DSS.txt](../licenses/LICENSE-DSS.txt).
+Upstream source revision previously inspected: `51b86ddbfe74e60ce2b0709ce99a7d6c629f7bea`.
+DSS license: BSD-3-Clause; see [LICENSE-DSS.txt](../licenses/LICENSE-DSS.txt). Third-party dependencies retain their own licenses.
 
-## Android port boundary
+## Current implementation (repository state)
 
-The desktop DSS application is not a drop-in Android library. Its kernel currently depends on Qt types and desktop-oriented services. STARFORGE is therefore extracting compatible processing stages behind JNI rather than copying the desktop UI or claiming the desktop binary is portable.
-
-## Implemented in STARFORGE
-
-- LibRaw DNG decode and 16-bit RGB demosaic pipeline.
+- LibRaw-based DNG decoding to 16-bit RGB PPM.
 - 16-bit RGB Average, Median, and iterative MAD-based Sigma Clipping.
-- TIFF 16-bit export implementation already present in the app.
-- Experimental monochrome PGM star detection and DARK/FLAT/BIAS calibration adapter.
-- New affine registration estimator: local-maximum star candidates, one-to-one nearest-star matching, deterministic RANSAC hypothesis selection, least-squares affine refinement. JNI returns six transform coefficients plus inlier/match counts.
+- Monochrome 16-bit FITS primary-HDU import (BITPIX=16, NAXIS=2 only).
+- 16-bit TIFF export implementation.
+- RGB master-frame creation using Median and a connected DARK/FLAT/BIAS calibration path.
+- Registration from downsampled luminance: local-maximum star detection, greedy one-to-one nearest-neighbour matches, deterministic RANSAC affine fit, and least-squares refinement.
+- Affine warp/resampling of RGB light frames and a conservative common-valid crop before stacking.
+- Native regression tests for stacking kernels, including full-range 16-bit stress and invalid-input cases.
 
-## Not yet a complete DSS port
+These are STARFORGE implementations and adapters. They are **not** proof that the corresponding original DSS algorithms have been ported.
 
-- Affine registration estimator is currently a standalone PGM JNI primitive; it is not yet applied to RGB light frames before stacking.
-- The PGM calibration primitive is not yet connected to the RGB DNG workflow or master-frame creation.
-- Full DSS star-pattern matching, distortion models, background calibration, cosmetic correction, drizzle, comet handling, and DSS-compatible weighting/rejection modes are not yet ported.
-- The current RGB stacking path still requires equal-sized, already-aligned frames.
-- No equivalence claim with desktop DSS; Android device validation and numerical regression fixtures remain required.
+## Known gaps versus desktop DSS
 
-## Next integration gates
+- The original DSS processing kernel is not yet compiled as an Android library. The current native engine is a smaller independent implementation, not a complete DSS source port.
+- Registration is a basic affine estimator. It lacks DSS-grade star-pattern matching, robust geometric model selection for difficult fields, distortion handling, and extensive registration quality diagnostics.
+- Calibration is incomplete: no full DSS-compatible calibration semantics, exposure-scaled dark handling, per-channel/defect-aware calibration validation, or robust master-frame optimization.
+- No complete DSS background calibration, cosmetic correction, hot/cold pixel workflows, drizzle, comet mode, or full set of DSS stacking/rejection/weighting options.
+- FITS support is limited to monochrome 2D signed 16-bit primary images. Floating-point, unsigned variants beyond the handled scaling convention, color/multi-plane, Bayer, and multi-HDU workflows are not complete.
+- RAW processing needs validation across camera models, CFA patterns, white-balance choices, linearity, and black-level handling against DSS-compatible reference outputs.
+- The current processing path needs stronger memory-bounded tiling/streaming for large images and frame counts, reliable cancellation, resumability, and progress reporting.
+- No parity claim is justified until identical public LIGHT/DARK/FLAT/BIAS datasets are processed by STARFORGE and desktop DSS and their outputs are quantitatively compared.
+- Physical Android performance, thermal behavior, memory pressure, and both supported ABIs still require device testing.
 
-1. Convert and calibrate RAW frames into a common 16-bit linear representation.
-2. Apply affine transforms to each RGB light frame with interpolation and valid-pixel masks.
-3. Build master dark/flat/bias frames and support mismatched dark exposure scaling.
-4. Connect rejection/weighting and progress/cancellation into the main processing workflow.
-5. Run deterministic fixtures and compare outputs against desktop DSS.
-6. Build and test arm64-v8a and armeabi-v7a on physical Android devices.
+## Required parity gates
+
+1. **Input parity:** validate RAW/DNG, FITS, TIFF, and common image formats against reference files; expand FITS and camera-RAW coverage.
+2. **Calibration parity:** implement and test DSS-compatible master bias/dark/flat construction, dark scaling, calibration order, and defect handling.
+3. **Registration parity:** replace the simple nearest-star affine matcher with robust pattern-based matching and appropriate transform models; test translation, rotation, scale, and optical distortion.
+4. **Stacking parity:** implement the relevant DSS combination, weighting, and rejection modes with documented numerical behavior.
+5. **Image-quality parity:** compare calibrated/aligned intermediate frames and final linear outputs using identical datasets; report pixel error, star FWHM/roundness, background noise, and rejected-frame behavior.
+6. **Reliability/performance parity:** add memory-bounded processing, cancellation, recovery, and repeatable benchmarks on supported Android devices.
+7. **Release gate:** build and validate arm64-v8a and armeabi-v7a; do not label STARFORGE DSS-equivalent until the above gates pass.
+
+## Current conclusion
+
+STARFORGE has a working 16-bit RAW/FITS-limited processing path with calibration, affine alignment, and stacking components, but it is **not yet equivalent to desktop DeepSkyStacker**. This audit is intentionally explicit so incomplete features are not presented as completed.
