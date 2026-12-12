@@ -393,8 +393,8 @@ Java_org_starforge_android_DssNativeBridge_calibrateRgbPpm16(
         for(std::size_t y=0;y<light.height;y++){
             if(!light.file.read((char*)l.data(),(std::streamsize)bytes)||
                (hd&&!dark.file.read((char*)d.data(),(std::streamsize)bytes))||
-               (hf&&(!flat.file.read((char*)f.data(),(std::streamsize)bytes)||
-                     !bias.file.read((char*)b.data(),(std::streamsize)bytes)))){
+               (hf&&!flat.file.read((char*)f.data(),(std::streamsize)bytes))||
+               (hb&&!bias.file.read((char*)b.data(),(std::streamsize)bytes))){
                 out.close(); std::remove(outName.c_str()); return JNI_FALSE;
             }
             for(std::size_t i=0;i<samples;i++){
