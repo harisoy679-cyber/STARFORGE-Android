@@ -20,7 +20,8 @@ int main() {
  std::vector<std::vector<std::uint16_t>> hot={{65535,400,900},{1234,400,900},{1234,400,900},{1234,400,900},{1234,400,900}};
  p.clear(); for(const auto& f:hot)p.push_back(f.data());
  assert(starforge::stackRgbFrames16(p,1,2,out)); assert(out[0]==1234&&out[1]==400&&out[2]==900);
- assert(!starforge::stackRgbFrames16(p,1,-1,out));\n assert(!starforge::stackRgbFrames16(p,1,5,out));
+ assert(!starforge::stackRgbFrames16(p,1,-1,out));
+ assert(!starforge::stackRgbFrames16(p,1,5,out));
  assert(!starforge::stackRgbFrames16(p,0,0,out)); assert(!starforge::stackRgbFrames16(p,1,0,nullptr));
  std::vector<const std::uint16_t*> nulls={nullptr,nullptr}; assert(!starforge::stackRgbFrames16(nulls,1,0,out));
  std::vector<const std::uint16_t*> one={hot.front().data()}; assert(!starforge::stackRgbFrames16(one,1,0,out));
@@ -34,6 +35,8 @@ int main() {
  assert(starforge::stackRgbFrames16(p,1,2,out));
  assert(out[0]>=990 && out[0]<=1010 && out[1]==out[0] && out[2]==out[0]);
  assert(starforge::stackRgbFrames16(p,1,3,out));
+ assert(out[0]>=990 && out[0]<=1010 && out[1]==out[0] && out[2]==out[0]);
+ assert(starforge::stackRgbFrames16(p,1,4,out));
  assert(out[0]>=990 && out[0]<=1010 && out[1]==out[0] && out[2]==out[0]);
  // When quantized data produces MAD=0, retain nearby 2-DN signal values
  // instead of collapsing every sample to the exact modal value.
