@@ -53,6 +53,7 @@ std::string jstr(JNIEnv* e,jstring s) {
     std::string out(c); e->ReleaseStringUTFChars(s,c); return out;
 }
 struct Star { double x,y,flux; };
+double median(std::vector<double> v) { if(v.empty()) return 0.0; std::sort(v.begin(),v.end()); const size_t n=v.size(); return n%2 ? v[n/2] : (v[n/2-1]+v[n/2])*0.5; }
 std::vector<Star> detect(const Pgm16& im, double threshold, int limit) {
     std::vector<Star> out; if(im.w<7||im.h<7) return out;
     for(int y=3;y<im.h-3;y++) for(int x=3;x<im.w-3;x++) {
