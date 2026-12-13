@@ -540,6 +540,8 @@ object Starforge16StackingWorkflow {
                 // "Save TIFF" action point at a file that no longer existed.
             } catch (exportError: Exception) {
                 fits.delete()
+                enhanced.delete()
+                output.delete()
                 return "ERROR|Stack berhasil tetapi ekspor FITS/TIFF gagal: " +
                     (exportError.message ?: "kesalahan format")
             } finally {
