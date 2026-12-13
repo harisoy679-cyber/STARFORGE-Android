@@ -8,6 +8,8 @@
 #include <cmath>
 
 extern "C" int32_t sf_composite_layers(const float*, const float*, float, float*, size_t);
+extern "C" int32_t sf_extract_star_layer_tiled(const float*, const float*, float*, size_t, size_t);
+extern "C" int32_t sf_composite_layers_tiled(const float*, const float*, float, float*, size_t, size_t);
 
 static jstring makeResult(JNIEnv* env, const std::string& value) {
     return env->NewStringUTF(value.c_str());
@@ -26,6 +28,28 @@ Java_org_starforge_android_NativeBridge_rustCoreSelfTest(JNIEnv* env, jobject) {
         return makeResult(env, "RUST_CORE_TEST_FAILED|status=" + std::to_string(status));
     }
     return makeResult(env, "RUST_CORE_OK|RGB32F compositor linked and verified");
+}
+
+extern "C"
+JNIEXPORT jstring JNICALL
+Java_org_starforge_android_NativeBridge_rustTileSelfTest(JNIEnv* env, jobject) {
+    // Three RGB pixels, processed in two bounded tiles (6 samples + 3 samples).
+    const float original[9] = {0.2f, 0.4f, 0.8f, 0.05f, 0.01f, 0.3f, 0.7f, 0.6f, 0.2f};
+    const float starless[9] = {0.1f, 0.35f, 0.7f, 0.08f, 0.02f, 0.1f, 0.5f, 0.5f, 0.1f};
+    float stars[9] = {};
+    float output[9] = {};
+    const int extractStatus = sf_extract_star_layer_tiled(original, starless, stars, 9, 6);
+    const int compositeStatus = sf_composite_layers_tiled(starless, stars, 1.0f, output, 9, 6);
+    if (extractStatus != 0 || compositeStatus != 0) {
+        return makeResult(env, "RUST_TILE_TEST_FAILED|extract=" + std::to_string(extractStatus) +
+            "|composite=" + std::to_string(compositeStatus));
+    }
+    for (size_t i = 0; i < 9; ++i) {
+        if (std::fabs(output[i] - original[i]) > 1.0e-6f) {
+            return makeResult(env, "RUST_TILE_TEST_FAILED|reconstruction");
+        }
+    }
+    return makeResult(env, "RUST_TILE_OK|bounded tile extraction and recomposition verified");
 }
 
 extern "C"
