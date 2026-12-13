@@ -545,12 +545,15 @@ object Starforge16StackingWorkflow {
             } finally {
                 // FITS and TIFF are the deliverables. Full-size PPM files are
                 // working buffers and must not accumulate in user storage.
-                if (enhanced.exists()) enhanced.delete()
+                // The preview dialog owns the denoised PPM when it is the
+                // selected result. Remove it only when denoising failed.
+                if (finalSource != enhanced && enhanced.exists()) enhanced.delete()
+                if (finalSource != output && output.exists()) output.delete()
                 if (gradientCorrected.exists()) gradientCorrected.delete()
                         }
-            "OK|OUTPUT:" + output.absolutePath + "|REGISTERED:" + registrationReports.joinToString(",") +
+            "OK|OUTPUT:" + finalSource.absolutePath + "|REGISTERED:" + registrationReports.joinToString(",") +
                 "|CROP:" + crop.width + "x" + crop.height +
-                "|BACKGROUND:" + (exportSource == gradientCorrected) + "|OPENCV:" + (finalSource == enhanced) + "|FITS:" + fits.absolutePath + "|" + tiffGalleryResult + "|" + galleryResult
+                "|BACKGROUND:" + (exportSource == gradientCorrected) + "|DENOISE:" + (finalSource == enhanced) + "|FITS:" + fits.absolutePath + "|" + tiffGalleryResult + "|" + galleryResult
         } catch (error: InterruptedException) {
             "ERROR|Proses stacking dibatalkan"
         } catch (error: UnsatisfiedLinkError) {
