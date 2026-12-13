@@ -16,6 +16,9 @@ object NativeBridge {
     // Runs a deterministic Rust-kernel smoke test through JNI.
     external fun rustCoreSelfTest(): String
 
+    // Verifies bounded Rust tile extraction and layer recomposition through JNI.
+    external fun rustTileSelfTest(): String
+
     // Decode RAW DNG into 16-bit grayscale PGM mosaic
     external fun decodeRawMosaic(
         inputPath: String,
