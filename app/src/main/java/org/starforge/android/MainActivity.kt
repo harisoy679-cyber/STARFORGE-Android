@@ -55,6 +55,7 @@ class MainActivity : Activity() {
 
     private val inspectionExecutor = Executors.newSingleThreadExecutor()
     @Volatile private var activeStackThread: Thread? = null
+    @Volatile private var cancelStackRequested = false
 
     private val bg = Color.rgb(8, 11, 16)
     private val panel = Color.rgb(26, 29, 36)
@@ -565,11 +566,11 @@ class MainActivity : Activity() {
     // --------------------------------------------------
 
     private fun start16BitStacking() {
-        val running = activeStackThread
-        if (running != null) {
+        if (process16Button.text.toString() == "CANCEL PROCESSING") {
+            cancelStackRequested = true
             inspectionStatus.text = "Meminta pembatalan… menunggu tahap aman berikutnya"
             process16Button.text = "CANCELLING…"
-            running.interrupt()
+            activeStackThread?.interrupt()
             return
         }
         val lightFrames = frames[FrameType.LIGHT].orEmpty().toList()
@@ -597,14 +598,16 @@ class MainActivity : Activity() {
             return
         }
 
-        process16Button.isEnabled = false
-        process16Button.text = "PROCESSING 16-BIT..."
+        cancelStackRequested = false
+        process16Button.isEnabled = true
+        process16Button.text = "CANCEL PROCESSING"
 
         inspectionStatus.text =
             "STARFORGE 16-bit stacking started..."
 
         inspectionExecutor.execute {
             activeStackThread = Thread.currentThread()
+            if (cancelStackRequested) Thread.currentThread().interrupt()
             val result = try {
                 Starforge16StackingWorkflow.process(
                 this@MainActivity,
