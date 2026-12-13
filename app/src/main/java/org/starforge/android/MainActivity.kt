@@ -49,6 +49,9 @@ class MainActivity : Activity() {
     private val outputPrefs by lazy { getSharedPreferences("starforge_output", MODE_PRIVATE) }
     private val outputFolderUri: Uri? get() = outputPrefs.getString("tree_uri", null)?.let { Uri.parse(it) }
     private val requestOutputFolder = 7402
+    private val sessionPrefs by lazy { getSharedPreferences("starforge_session", MODE_PRIVATE) }
+    private var currentPageIndex = 0
+    private var restoredInterruptedStack = false
 
     private var selectedStackingMethod =
         RgbStackingManager.METHOD_KAPPA_SIGMA_CLIPPING
@@ -67,8 +70,68 @@ class MainActivity : Activity() {
         super.onCreate(savedInstanceState)
         window.statusBarColor = bg
         window.navigationBarColor = bg
+        restoreSession()
+        restoredInterruptedStack = sessionPrefs.getBoolean("stacking_active", false)
+        // A worker thread cannot survive Android killing the app process. Never
+        // pretend the old run is still active; restore the workspace and report it.
+        if (restoredInterruptedStack) {
+            sessionPrefs.edit().putBoolean("stacking_active", false).apply()
+        }
+        currentPageIndex = sessionPrefs.getInt("selected_page", 0).coerceIn(0, 4)
         buildWorkspace()
         updateEngineStatus()
+        FrameType.values().forEach { updateFrameList(it) }
+        updateTotalCount()
+        if (restoredInterruptedStack && ::inspectionStatus.isInitialized) {
+            inspectionStatus.text = "Proses stacking sebelumnya terhenti ketika Android menutup aplikasi. Periksa file sementara sebelum memulai ulang."
+            process16Button.isEnabled = true
+            process16Button.text = "STACK 16-BIT"
+        }
+    }
+
+    private fun restoreSession() {
+        FrameType.values().forEach { type ->
+            val saved = sessionPrefs.getStringSet("frames_" + type.name, emptySet()).orEmpty()
+            val target = frames[type] ?: return@forEach
+            target.clear()
+            saved.forEach { encoded ->
+                try {
+                    val uri = Uri.parse(encoded)
+                    if (uri != Uri.EMPTY) target.add(uri)
+                } catch (_: Exception) { }
+            }
+        }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        outState.putInt("starforge_page", currentPageIndex)
+        FrameType.values().forEach { type ->
+            outState.putStringArrayList(
+                "starforge_frames_" + type.name,
+                ArrayList(frames[type].orEmpty().map { it.toString() })
+            )
+        }
+        outState.putBoolean("starforge_stacking_active", activeStackThread != null)
+        super.onSaveInstanceState(outState)
+    }
+
+    override fun onRestoreInstanceState(savedInstanceState: Bundle) {
+        super.onRestoreInstanceState(savedInstanceState)
+        currentPageIndex = savedInstanceState.getInt("starforge_page", currentPageIndex).coerceIn(0, 4)
+        FrameType.values().forEach { type ->
+            val saved = savedInstanceState.getStringArrayList("starforge_frames_" + type.name)
+            if (saved != null) {
+                frames[type]?.clear()
+                saved.forEach { encoded ->
+                    try { frames[type]?.add(Uri.parse(encoded)) } catch (_: Exception) { }
+                }
+            }
+        }
+        updateWorkspaceAfterRestore()
+    }
+
+    private fun updateWorkspaceAfterRestore() {
+        if (!::totalCount.isInitialized) return
         FrameType.values().forEach { updateFrameList(it) }
         updateTotalCount()
     }
@@ -101,15 +164,16 @@ class MainActivity : Activity() {
         }
         val pageViews = mutableListOf<ScrollView>()
         var navBar: LinearLayout? = null
-        var selectedPage = 0
         fun navigateTo(index: Int) {
-            showPage(index, pageViews)
-            selectedPage = index
+            val safeIndex = index.coerceIn(0, pageViews.lastIndex)
+            showPage(safeIndex, pageViews)
+            currentPageIndex = safeIndex
+            sessionPrefs.edit().putInt("selected_page", safeIndex).apply()
             navBar?.let { bar ->
                 for (i in 0 until bar.childCount) {
                     val item = bar.getChildAt(i) as? TextView ?: continue
-                    item.setTextColor(if (i == index) white else muted)
-                    item.background = rounded(if (i == index) Color.rgb(48, 51, 61) else Color.TRANSPARENT, 9)
+                    item.setTextColor(if (i == safeIndex) white else muted)
+                    item.background = rounded(if (i == safeIndex) Color.rgb(48, 51, 61) else Color.TRANSPARENT, 9)
                 }
             }
         }
@@ -445,7 +509,7 @@ class MainActivity : Activity() {
         navBar = nav
         root.addView(nav)
         setContentView(root)
-        navigateTo(0)
+        navigateTo(currentPageIndex)
         updateOutputFolderStatus()
     }
 
@@ -599,6 +663,7 @@ class MainActivity : Activity() {
         }
 
         cancelStackRequested = false
+        sessionPrefs.edit().putBoolean("stacking_active", true).apply()
         process16Button.isEnabled = true
         process16Button.text = "CANCEL PROCESSING"
 
@@ -625,6 +690,7 @@ class MainActivity : Activity() {
                 )
             } finally {
                 activeStackThread = null
+                sessionPrefs.edit().putBoolean("stacking_active", false).apply()
                 Thread.interrupted() // clear cancellation flag before executor reuse
             }
 
@@ -1046,7 +1112,10 @@ class MainActivity : Activity() {
         val list = frames[type] ?: return
 
         if (list.contains(uri)) return
-
+        try {
+            val persistable = flags and (Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+            if (persistable != 0) contentResolver.takePersistableUriPermission(uri, persistable)
+        } catch (_: Exception) { }
         list.add(uri)
     }
 
@@ -1057,8 +1126,15 @@ class MainActivity : Activity() {
         updateTotalCount()
     }
 
-    // Frame selections are intentionally session-only. Nothing is persisted.
-    private fun saveFrames() = Unit
+    // Persist selected document URIs so Android can recreate the activity after
+    // reclaiming the process while a large native stacking job is running.
+    private fun saveFrames() {
+        val editor = sessionPrefs.edit()
+        FrameType.values().forEach { type ->
+            editor.putStringSet("frames_" + type.name, frames[type].orEmpty().map { it.toString() }.toSet())
+        }
+        editor.apply()
+    }
 
     private fun updateFrameList(type: FrameType) {
         val list = frames[type] ?: return
