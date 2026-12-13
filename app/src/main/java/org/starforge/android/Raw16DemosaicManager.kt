@@ -1,65 +1,102 @@
-
 package org.starforge.android
 
 import android.content.Context
 import android.net.Uri
+import android.provider.OpenableColumns
 import java.io.File
+import java.security.MessageDigest
 
 object Raw16DemosaicManager {
+
+    private const val CACHE_PREFIX = "starforge_raw16_cache_"
+    private const val MAX_CACHE_BYTES = 1536L * 1024L * 1024L
+
+    private fun sourceKey(context: Context, uri: Uri): String {
+        var size = -1L
+        var modified = -1L
+        var name = uri.lastPathSegment.orEmpty()
+        try {
+            context.contentResolver.query(
+                uri,
+                arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE, "last_modified"),
+                null, null, null
+            )?.use { cursor ->
+                if (cursor.moveToFirst()) {
+                    val nameIndex = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                    val sizeIndex = cursor.getColumnIndex(OpenableColumns.SIZE)
+                    val modifiedIndex = cursor.getColumnIndex("last_modified")
+                    if (nameIndex >= 0) name = cursor.getString(nameIndex).orEmpty()
+                    if (sizeIndex >= 0 && !cursor.isNull(sizeIndex)) size = cursor.getLong(sizeIndex)
+                    if (modifiedIndex >= 0 && !cursor.isNull(modifiedIndex)) modified = cursor.getLong(modifiedIndex)
+                }
+            }
+        } catch (_: Exception) { }
+        val raw = "${uri}|$name|$size|$modified"
+        return MessageDigest.getInstance("SHA-256").digest(raw.toByteArray())
+            .joinToString("") { "%02x".format(it) }
+    }
+
+    private fun trimCache(directory: File, keep: File) {
+        val files = directory.listFiles()?.filter {
+            it.isFile && it.name.startsWith(CACHE_PREFIX) && it != keep
+        }?.sortedBy { it.lastModified() } ?: return
+        var total = files.sumOf { it.length() } + keep.length()
+        for (file in files) {
+            if (total <= MAX_CACHE_BYTES) break
+            val size = file.length()
+            if (file.delete()) total -= size
+        }
+    }
 
     fun convert(context: Context, uri: Uri): Result<File> {
         var inputFile: File? = null
         var outputFile: File? = null
+        var cacheFile: File? = null
 
         return try {
-            inputFile = File.createTempFile(
-                "starforge_raw16_input_",
-                ".dng",
-                context.cacheDir
-            )
+            val cacheDir = File(context.cacheDir, "raw16")
+            if (!cacheDir.exists() && !cacheDir.mkdirs()) {
+                throw Exception("Tidak dapat membuat cache RAW16")
+            }
+            cacheFile = File(cacheDir, CACHE_PREFIX + sourceKey(context, uri) + ".ppm")
+            if (cacheFile.isFile && cacheFile.length() > 0L) {
+                cacheFile.setLastModified(System.currentTimeMillis())
+                return Result.success(cacheFile)
+            }
 
+            inputFile = File.createTempFile("starforge_raw16_input_", ".dng", context.cacheDir)
             context.contentResolver.openInputStream(uri)?.use { input ->
-                inputFile.outputStream().use { output ->
-                    input.copyTo(output)
-                }
+                inputFile.outputStream().use { output -> input.copyTo(output, 1024 * 1024) }
             } ?: throw Exception("Tidak dapat membuka file DNG")
+            if (inputFile.length() <= 0L) throw Exception("File DNG kosong")
 
-            if (inputFile.length() <= 0L) {
-                throw Exception("File DNG kosong")
-            }
-
-            // createTempFile guarantees a unique path even when many DNGs are
-            // converted in the same millisecond. Timestamp-only names could collide;
-            // deleting a rejected frame could then remove another LIGHT's file.
-            outputFile = File.createTempFile(
-                "starforge_rgb16_",
-                ".ppm",
-                context.cacheDir
-            )
-
+            outputFile = File.createTempFile("starforge_rgb16_work_", ".ppm", cacheDir)
             val response = NativeBridge.demosaicRawToPpm16(
-                inputFile.absolutePath,
-                outputFile.absolutePath
+                inputFile.absolutePath, outputFile.absolutePath
             )
-
-            if (!response.startsWith("OK|")) {
-                throw Exception(response)
-            }
-
-            if (!outputFile.exists() || outputFile.length() <= 0L) {
+            if (!response.startsWith("OK|")) throw Exception(response)
+            if (!outputFile.isFile || outputFile.length() <= 0L) {
                 throw Exception("File PPM16 tidak ditemukan")
             }
-
-            Result.success(outputFile)
-
+            if (cacheFile.exists() && !cacheFile.delete()) {
+                throw Exception("Tidak dapat mengganti cache RAW16 lama")
+            }
+            if (!outputFile.renameTo(cacheFile)) {
+                outputFile.copyTo(cacheFile, overwrite = true)
+                outputFile.delete()
+            }
+            trimCache(cacheDir, cacheFile)
+            Result.success(cacheFile)
         } catch (error: Exception) {
             outputFile?.delete()
+            cacheFile?.takeIf { it.length() <= 0L }?.delete()
             Result.failure(error)
         } catch (error: UnsatisfiedLinkError) {
             outputFile?.delete()
             Result.failure(Exception("Native RAW16 tidak tersedia"))
         } finally {
             inputFile?.delete()
+            outputFile?.delete()
         }
     }
 }
