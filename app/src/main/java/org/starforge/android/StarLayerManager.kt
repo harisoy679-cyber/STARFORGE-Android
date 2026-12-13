@@ -13,11 +13,24 @@ object StarLayerManager {
     private const val MODE_EXTRACT_STARS = 0
     private const val MODE_COMPOSITE = 1
     const val DEFAULT_TILE_PIXELS = 65_536
+    private const val MAX_IMAGE_PIXELS = 150_000_000L
+    private const val MAX_TILE_PIXELS = 1_048_576
+
+    private fun expectedRgb32fBytes(width: Int, height: Int): Long? {
+        if (width <= 0 || height <= 0) return null
+        val pixels = width.toLong() * height.toLong()
+        if (pixels <= 0L || pixels > MAX_IMAGE_PIXELS) return null
+        return pixels * 3L * 4L
+    }
+
+    private fun validTileSize(tilePixels: Int): Boolean =
+        tilePixels in 1..MAX_TILE_PIXELS
 
     private fun validateRgb32f(file: File, width: Int, height: Int): String? {
         if (!file.isFile || file.length() <= 0L) return "File layer tidak ditemukan: ${file.name}"
-        val expected = width.toLong() * height.toLong() * 3L * 4L
-        if (expected <= 0L || file.length() != expected) {
+        val expected = expectedRgb32fBytes(width, height)
+            ?: return "Dimensi gambar tidak valid atau melebihi batas 150 megapiksel"
+        if (file.length() != expected) {
             return "Ukuran file RGB32F tidak cocok dengan dimensi gambar: ${file.name}"
         }
         return null
@@ -36,7 +49,7 @@ object StarLayerManager {
         height: Int,
         tilePixels: Int = DEFAULT_TILE_PIXELS
     ): String {
-        if (width <= 0 || height <= 0 || tilePixels <= 0) return "ERROR|Dimensi atau ukuran tile tidak valid"
+        if (expectedRgb32fBytes(width, height) == null || !validTileSize(tilePixels)) return "ERROR|Dimensi atau ukuran tile tidak valid"
         validateRgb32f(original, width, height)?.let { return "ERROR|$it" }
         validateRgb32f(starless, width, height)?.let { return "ERROR|$it" }
         if (outputStars.canonicalFile == original.canonicalFile ||
