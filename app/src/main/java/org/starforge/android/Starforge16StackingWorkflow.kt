@@ -360,30 +360,16 @@ object Starforge16StackingWorkflow {
             }
             val result = RgbStacking16Manager.stack(alignedLights, output, method)
             if (!result.startsWith("OK|")) { output.delete(); return result }
-            // Run a dedicated 16-bit sky-background model after integration.
-            // Keep the untouched linear stack as a fallback if extraction fails.
+            // Preserve the integrated linear RGB master by default.
+            // Per-channel gradient subtraction and automatic local-contrast
+            // enhancement previously altered nebula hue and background colour.
+            // These operations must remain optional until independently
+            // validated against calibrated astronomical reference data.
+            onProgress("Mempertahankan warna asli hasil integrasi 16-bit")
+            val exportSource = output
+            val finalSource = output
             val gradientCorrected = File(output.parentFile, output.nameWithoutExtension + "_gradient.ppm")
-            val exportSource = try {
-                onProgress("Mengekstrak gradien langit 16-bit")
-                if (AstroPostProcessing.removeBackgroundGradient16(
-                        output.absolutePath, gradientCorrected.absolutePath, 64, 0.85
-                    ) && gradientCorrected.exists() && gradientCorrected.length() > 0L
-                ) gradientCorrected else output
-            } catch (_: Exception) {
-                gradientCorrected.delete()
-                output
-            }
-            // OpenCV adds a second, independent full-resolution enhancement stage:
-            // edge-preserving noise reduction + 16-bit local luminance contrast.
             val enhanced = File(output.parentFile, output.nameWithoutExtension + "_enhanced.ppm")
-            val finalSource = try {
-                onProgress("OpenCV: denoise dan detail nebula 16-bit")
-                if (OpenCvAstroEnhancement.process(exportSource, enhanced, 0.18, 0.35))
-                    enhanced else exportSource
-            } catch (_: Throwable) {
-                enhanced.delete()
-                exportSource
-            }
             val fits = File(output.parentFile, output.nameWithoutExtension + ".fits")
             val tiff = File(output.parentFile, output.nameWithoutExtension + ".tif")
             var galleryResult = "GALLERY:NOT_SAVED"
