@@ -36,6 +36,14 @@ object Raw16DemosaicManager {
             .joinToString("") { "%02x".format(it) }
     }
 
+    /** Returns an already decoded RAW16 cache entry without changing its timestamp. */
+    fun cachedPpm(context: Context, uri: Uri): File? {
+        return try {
+            File(File(context.cacheDir, "raw16"), CACHE_PREFIX + sourceKey(context, uri) + ".ppm")
+                .takeIf { it.isFile && it.length() > 0L }
+        } catch (_: Exception) { null }
+    }
+
     private fun trimCache(directory: File, keep: File, inUse: Collection<File>) {
         val protectedPaths = (inUse + keep).mapNotNull {
             try { it.canonicalPath } catch (_: Exception) { null }
