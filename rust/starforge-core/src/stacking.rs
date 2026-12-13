@@ -52,7 +52,7 @@ fn unmasked(frames:&[&[u16]],pixels:usize,method:i32,out:&mut [u16]){
  if method==0{let sum=frames.iter().map(|f|u64::from(f[i])).sum::<u64>();*dst=((sum+n as u64/2)/n as u64) as u16;continue}
  s.samples.clear();s.samples.extend(frames.iter().map(|f|f[i]));
  if method==1{let mid=n/2;let(lo,m,_)=s.samples.select_nth_unstable(mid);let mut val=u32::from(*m);if n%2==0{val=(lo.iter().copied().max().map_or(0,u32::from)+val+1)/2}*dst=val as u16}else{*dst=s.robust(method).clamp(0.0,65535.0).round() as u16}
- }}}})
+ }}})
 }
 fn masked(frames:&[&[u16]],masks:&[&[u8]],pixels:usize,method:i32,out:&mut [u16]){
  let n=frames.len();parallel(pixels,out,|first,chunk|{let mut s=Scratch::new(n);
@@ -60,5 +60,5 @@ fn masked(frames:&[&[u16]],masks:&[&[u8]],pixels:usize,method:i32,out:&mut [u16]
  for (ch,dst) in px.iter_mut().enumerate(){s.samples.clear();for (f,m) in frames.iter().zip(masks){if m[p]!=0{s.samples.push(f[p*3+ch])}}
  let value=match method{0=>average(&s.samples),1=>median_twice(&mut s.samples) as f64*0.5,_=>s.robust(method)};
  *dst=value.clamp(0.0,65535.0).round() as u16;
- }}}})
+ }}})
 }
