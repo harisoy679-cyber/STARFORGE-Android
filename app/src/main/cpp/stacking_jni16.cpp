@@ -393,7 +393,7 @@ Java_org_starforge_android_DssNativeBridge_calibrateRgbPpm16(
         const bool hd=!darkName.empty(), hf=!flatName.empty(), hb=!biasName.empty();
         if(hd&&!openPpm16(darkName,dark)) return JNI_FALSE;
         if(hf&&!openPpm16(flatName,flat)) return JNI_FALSE;
-        if(hb&&(hb && !openPpm16(biasName,bias))) return JNI_FALSE;
+        if(hb&&!openPpm16(biasName,bias)) return JNI_FALSE;
         auto same=[&](const Ppm16Stream& x){return x.width==light.width&&x.height==light.height;};
         if((hd&&!same(dark))||(hf&&!same(flat))||(hb&&!same(bias))) return JNI_FALSE;
         const std::size_t samples=(std::size_t)light.width*3, bytes=samples*2;
@@ -442,7 +442,7 @@ Java_org_starforge_android_DssNativeBridge_calibrateRgbPpm16(
             }
             if(flatCount==0) return JNI_FALSE;
             flat.file.close(); if(hb) bias.file.close();
-            if(!openPpm16(flatName,flat)||!openPpm16(biasName,bias)) return JNI_FALSE;
+            if(!openPpm16(flatName,flat)||(hb&&!openPpm16(biasName,bias))) return JNI_FALSE;
         }
         if(hf && !normFromCache) {
             for(std::size_t channel=0;channel<3;channel++) {
