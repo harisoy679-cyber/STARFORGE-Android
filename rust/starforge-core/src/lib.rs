@@ -99,18 +99,21 @@ pub unsafe extern "C" fn sf_extract_star_layer_tiled(
         || !valid_rgb_len(sample_count) || !valid_rgb_len(tile_samples) {
         return INVALID_ARGUMENT;
     }
-    // SAFETY: caller guarantees valid buffers for sample_count samples and
-    // non-overlapping output. Each iteration borrows only one bounded tile.
-    let src = unsafe { std::slice::from_raw_parts(original, sample_count) };
-    let base = unsafe { std::slice::from_raw_parts(starless, sample_count) };
-    let out = unsafe { std::slice::from_raw_parts_mut(stars_out, sample_count) };
-    for start in (0..sample_count).step_by(tile_samples) {
-        let end = (start + tile_samples).min(sample_count);
-        if let Err(_) = extract_star_layer(&src[start..end], &base[start..end], &mut out[start..end]) {
-            return if src[start..end].iter().chain(base[start..end].iter()).any(|v| !v.is_finite()) {
+    // SAFETY: caller guarantees readable input buffers and a writable,
+    // non-overlapping output buffer, each with sample_count valid f32 samples.
+    // Construct only tile-sized slices so even the borrowed working set is bounded.
+    let mut start = 0usize;
+    while start < sample_count {
+        let count = tile_samples.min(sample_count - start);
+        let src = unsafe { std::slice::from_raw_parts(original.add(start), count) };
+        let base = unsafe { std::slice::from_raw_parts(starless.add(start), count) };
+        let out = unsafe { std::slice::from_raw_parts_mut(stars_out.add(start), count) };
+        if extract_star_layer(src, base, out).is_err() {
+            return if src.iter().chain(base.iter()).any(|v| !v.is_finite()) {
                 INVALID_VALUE
             } else { INVALID_ARGUMENT };
         }
+        start += count;
     }
     OK
 }
@@ -127,18 +130,21 @@ pub unsafe extern "C" fn sf_composite_layers_tiled(
         return INVALID_ARGUMENT;
     }
     if !opacity.is_finite() { return INVALID_VALUE; }
-    // SAFETY: caller guarantees valid buffers for sample_count samples and
-    // non-overlapping output. Each iteration borrows only one bounded tile.
-    let base = unsafe { std::slice::from_raw_parts(starless, sample_count) };
-    let star = unsafe { std::slice::from_raw_parts(stars, sample_count) };
-    let out = unsafe { std::slice::from_raw_parts_mut(output, sample_count) };
-    for start in (0..sample_count).step_by(tile_samples) {
-        let end = (start + tile_samples).min(sample_count);
-        if let Err(_) = composite_layers(&base[start..end], &star[start..end], opacity, &mut out[start..end]) {
-            return if base[start..end].iter().chain(star[start..end].iter()).any(|v| !v.is_finite()) {
+    // SAFETY: caller guarantees readable input buffers and a writable,
+    // non-overlapping output buffer, each with sample_count valid f32 samples.
+    // Construct only tile-sized slices so even the borrowed working set is bounded.
+    let mut start = 0usize;
+    while start < sample_count {
+        let count = tile_samples.min(sample_count - start);
+        let base = unsafe { std::slice::from_raw_parts(starless.add(start), count) };
+        let star = unsafe { std::slice::from_raw_parts(stars.add(start), count) };
+        let out = unsafe { std::slice::from_raw_parts_mut(output.add(start), count) };
+        if composite_layers(base, star, opacity, out).is_err() {
+            return if base.iter().chain(star.iter()).any(|v| !v.is_finite()) {
                 INVALID_VALUE
             } else { INVALID_ARGUMENT };
         }
+        start += count;
     }
     OK
 }
