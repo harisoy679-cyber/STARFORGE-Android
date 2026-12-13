@@ -11,6 +11,9 @@ import android.net.Uri
 import android.provider.OpenableColumns
 import android.content.ContentResolver
 import android.view.Gravity
+import android.view.View
+import android.view.WindowInsets
+import android.view.WindowManager
 import android.widget.ArrayAdapter
 import android.widget.Button
 import android.widget.ImageView
@@ -78,8 +81,15 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Keep Android's system navigation area visible; do not use immersive/fullscreen layout.
+        window.clearFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN)
+        @Suppress("DEPRECATION")
+        window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_VISIBLE
         window.statusBarColor = bg
         window.navigationBarColor = bg
+        if (android.os.Build.VERSION.SDK_INT >= 29) {
+            window.isNavigationBarContrastEnforced = false
+        }
         restoreSession()
         restoredInterruptedStack = sessionPrefs.getBoolean("stacking_active", false)
         // A worker thread cannot survive Android killing the app process. Never
@@ -733,7 +743,21 @@ class MainActivity : Activity() {
         }
         navBar = nav
         root.addView(nav)
+        // Android 15+ enforces edge-to-edge for targetSdk 35. Apply the actual
+        // navigation-bar inset to the root so the app's bottom navigation sits
+        // above the system navigation/gesture area instead of underneath it.
+        root.setOnApplyWindowInsetsListener { view, insets ->
+            val bottomInset = if (android.os.Build.VERSION.SDK_INT >= 30) {
+                insets.getInsets(WindowInsets.Type.navigationBars()).bottom
+            } else {
+                @Suppress("DEPRECATION")
+                insets.systemWindowInsetBottom
+            }
+            view.setPadding(view.paddingLeft, view.paddingTop, view.paddingRight, bottomInset)
+            insets
+        }
         setContentView(root)
+        root.requestApplyInsets()
         navigateTo(currentPageIndex)
         updateOutputFolderStatus()
     }
