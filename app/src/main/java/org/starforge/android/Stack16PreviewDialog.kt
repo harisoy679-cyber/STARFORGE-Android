@@ -80,6 +80,11 @@ object Stack16PreviewDialog {
             .setNeutralButton("SAVE TIFF 16-BIT", null)
             .create()
 
+        dialog.setOnDismissListener {
+            // The full-resolution PPM is a temporary preview/master copy.
+            // The permanent TIFF and FITS exports have already been published.
+            if (imageFile.name.startsWith("STARFORGE_Stacked16_")) imageFile.delete()
+        }
         dialog.show()
 
         dialog.getButton(AlertDialog.BUTTON_NEUTRAL)
