@@ -79,10 +79,10 @@ fn inspect(path: &Path) -> Result<Ppm16, StreamError> {
     if max_value != "65535" || w == 0 || h == 0 { return Err(StreamError::InvalidHeader); }
     // PPM permits CRLF line endings. Consume the LF paired with a CR only
     // after maxval; for all earlier tokens the next token skips whitespace.
-    if delimiter == b'\\r' {
+    if delimiter == b'\r' {
         let after_cr = f.stream_position().map_err(|_| StreamError::InvalidHeader)?;
         let mut next = [0u8; 1];
-        if f.read(&mut next).map_err(|_| StreamError::InvalidHeader)? != 0 && next[0] != b'\\n' {
+        if f.read(&mut next).map_err(|_| StreamError::InvalidHeader)? != 0 && next[0] != b'\n' {
             f.seek(SeekFrom::Start(after_cr)).map_err(|_| StreamError::InvalidHeader)?;
         }
     }
