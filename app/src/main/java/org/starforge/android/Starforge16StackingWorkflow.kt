@@ -218,9 +218,11 @@ object Starforge16StackingWorkflow {
                     val allInputs = lightFrames + darkFrames + flatFrames + biasFrames
                     // Reused DNG-to-PPM cache files already occupy storage and must not
                     // be counted as new writes against usableSpace on repeat stacks.
-                    val uncachedInputs = allInputs.count {
-                        Raw16DemosaicManager.cachedPpm(context, it) == null
-                    }.toLong()
+                    val cachedInputs = allInputs.filter {
+                        Raw16DemosaicManager.cachedPpm(context, it) != null
+                    }.toSet()
+                    val uncachedInputs = allInputs.size.toLong() - cachedInputs.size
+                    val cachedLightInputs = lightFrames.count { it in cachedInputs }.toLong()
                     val masterCount = listOf(darkFrames, flatFrames, biasFrames).count { it.size > 1 }
                     // LIGHT conversions are replaced by aligned outputs one at a time.
                     // Do not count a second complete LIGHT set when calibration is off:
@@ -228,7 +230,9 @@ object Starforge16StackingWorkflow {
                     // With calibration, decoded RAW caches may coexist with calibrated LIGHTs.
                     val calibrationRequested = darkFrames.isNotEmpty() ||
                         flatFrames.isNotEmpty() || biasFrames.isNotEmpty()
-                    val calibrationCopies = if (calibrationRequested) lightFrames.size.toLong() else 0L
+                    // Only cached LIGHTs need an additional calibrated copy; ordinary
+                    // temporary conversions are deleted as each calibrated frame is written.
+                    val calibrationCopies = if (calibrationRequested) cachedLightInputs else 0L
                     // Reserve two full-frame equivalents for integration + denoised master,
                     // plus calibration masters and 10% filesystem/header safety margin.
                     val estimatedPeak = frameBytes *
