@@ -1,11 +1,13 @@
 
 #include <jni.h>
 #include <libraw/libraw.h>
+#include "streamutil16.h"
 
 #include <cstdint>
 #include <fstream>
 #include <string>
 #include <limits>
+#include <vector>
 
 extern "C"
 JNIEXPORT jstring JNICALL
@@ -110,32 +112,40 @@ Java_org_starforge_android_NativeBridge_demosaicRawToPpm16(
         const auto* source =
             reinterpret_cast<const uint16_t*>(image->data);
 
-        for (uint64_t pixel = 0; pixel < pixelCount; ++pixel) {
-            const uint64_t offset =
-                pixel * static_cast<uint64_t>(image->colors);
-
-            for (unsigned int channel = 0; channel < 3; ++channel) {
-                const uint16_t value = source[offset + channel];
-
-                const unsigned char bytes[2] = {
-                    static_cast<unsigned char>(value >> 8),
-                    static_cast<unsigned char>(value & 0xff)
-                };
-
-                file.write(
-                    reinterpret_cast<const char*>(bytes), 2
-                );
+        // Buffer one RGB16 row and write it in one operation. This avoids
+        // issuing three tiny writes for every pixel on large RAW frames.
+        if (static_cast<uint64_t>(image->width) >
+            std::numeric_limits<std::size_t>::max() / 6U) {
+            LibRaw::dcraw_clear_mem(image);
+            return result("ERROR|RAW row is too large");
+        }
+        std::vector<unsigned char> rowBytes(
+            static_cast<std::size_t>(image->width) * 6U);
+        for (uint64_t y = 0; y < image->height && file; ++y) {
+            const uint64_t rowStart = y * image->width * image->colors;
+            for (uint64_t x = 0; x < image->width; ++x) {
+                const uint64_t offset = rowStart + x * image->colors;
+                for (unsigned int channel = 0; channel < 3; ++channel) {
+                    const uint16_t value = source[offset + channel];
+                    const std::size_t at = static_cast<std::size_t>(x) * 6U + channel * 2U;
+                    rowBytes[at] = static_cast<unsigned char>(value >> 8);
+                    rowBytes[at + 1] = static_cast<unsigned char>(value & 0xff);
+                }
             }
-
-            if (!file) break;
+            file.write(reinterpret_cast<const char*>(rowBytes.data()),
+                       static_cast<std::streamsize>(rowBytes.size()));
         }
 
         file.close();
+        starforge::dropFileCache(output, true);
+        starforge::dropFileCache(input);
 
         const unsigned int width = image->width;
         const unsigned int height = image->height;
 
         LibRaw::dcraw_clear_mem(image);
+        processor.recycle();
+        starforge::releaseFreedMemory();
 
         if (!file) {
             return result("ERROR|Failed writing PPM16");

@@ -3,6 +3,7 @@
 #include "calibration_math16.h"
 
 #include "stacking_engine16.h"
+#include "streamutil16.h"
 #include "warp_rgb16.h"
 
 #include <algorithm>
@@ -304,6 +305,8 @@ Java_org_starforge_android_NativeBridge_stackRgbPpm16Files(
                 }
             }
             output.close();
+            starforge::dropFileCache(outputFile, true);
+            starforge::releaseFreedMemory();
             if (!output) {
                 std::remove(outputFile.c_str());
                 return makeResult16(env, "ERROR|Failed closing streamed average output");
@@ -381,6 +384,8 @@ Java_org_starforge_android_NativeBridge_stackRgbPpm16Files(
             }
         }
         output.close();
+        starforge::dropFileCache(outputFile, true);
+        starforge::releaseFreedMemory();
         if(!output){std::remove(outputFile.c_str());return makeResult16(env,"ERROR|Failed closing PPM16 output");}
         return makeResult16(env,"OK|"+std::to_string(width)+"|"+std::to_string(height)+"|"+outputFile);
 
