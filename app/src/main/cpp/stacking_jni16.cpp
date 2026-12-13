@@ -14,6 +14,7 @@
 #include <limits>
 #include <map>
 #include <mutex>
+#include <new>
 #include <sys/stat.h>
 #include <cmath>
 #include <string>
@@ -397,6 +398,12 @@ Java_org_starforge_android_NativeBridge_stackRgbPpm16Files(
         if(!output){std::remove(outputFile.c_str());return makeResult16(env,"ERROR|Failed closing PPM16 output");}
         return makeResult16(env,"OK|"+std::to_string(width)+"|"+std::to_string(height)+"|"+outputFile);
 
+    } catch (const std::bad_alloc&) {
+        std::remove(outputFile.c_str());
+        return makeResult16(env, "ERROR|Memori native tidak cukup untuk tile stacking ini");
+    } catch (const std::exception& error) {
+        std::remove(outputFile.c_str());
+        return makeResult16(env, std::string("ERROR|Native stacking: ") + error.what());
     } catch (...) {
         std::remove(outputFile.c_str());
         return makeResult16(env, "ERROR|Unexpected 16-bit stacking error");
