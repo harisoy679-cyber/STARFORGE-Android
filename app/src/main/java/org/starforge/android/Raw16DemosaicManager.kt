@@ -60,7 +60,9 @@ object Raw16DemosaicManager {
             }
             cacheFile = File(cacheDir, CACHE_PREFIX + sourceKey(context, uri) + ".ppm")
             if (cacheFile.isFile && cacheFile.length() > 0L) {
-                cacheFile.setLastModified(System.currentTimeMillis())
+                // Do not mutate the decoded file timestamp: calibration-master
+                // cache fingerprints include file metadata and must remain stable
+                // across runs for unchanged DNG sources.
                 return Result.success(cacheFile)
             }
 
