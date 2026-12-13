@@ -49,6 +49,8 @@ class MainActivity : Activity() {
     private val outputPrefs by lazy { getSharedPreferences("starforge_output", MODE_PRIVATE) }
     private val outputFolderUri: Uri? get() = outputPrefs.getString("tree_uri", null)?.let { Uri.parse(it) }
     private val requestOutputFolder = 7402
+    private val requestGraXpertModel = 7403
+    private lateinit var graXpertModelStatus: TextView
     private val sessionPrefs by lazy { getSharedPreferences("starforge_session", MODE_PRIVATE) }
     private var currentPageIndex = 0
     private var restoredInterruptedStack = false
@@ -77,7 +79,7 @@ class MainActivity : Activity() {
         if (restoredInterruptedStack) {
             sessionPrefs.edit().putBoolean("stacking_active", false).apply()
         }
-        currentPageIndex = sessionPrefs.getInt("selected_page", 0).coerceIn(0, 4)
+        currentPageIndex = sessionPrefs.getInt("selected_page", 0).coerceIn(0, 5)
         buildWorkspace()
         updateEngineStatus()
         FrameType.values().forEach { updateFrameList(it) }
@@ -491,7 +493,7 @@ class MainActivity : Activity() {
             setPadding(dp(8), dp(6), dp(8), dp(6))
             setBackgroundColor(Color.rgb(15, 17, 22))
         }
-        val navLabels = listOf("Home", "Frames", "Studio", "Live", "Settings")
+        val navLabels = listOf("Home", "Frames", "Studio", "Live", "Settings", "Background")
         navLabels.forEachIndexed { index, name ->
             val item = TextView(this).apply {
                 text = name
