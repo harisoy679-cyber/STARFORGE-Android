@@ -560,6 +560,11 @@ object Starforge16StackingWorkflow {
                 // Keep the PPM master in cache until the preview dialog closes.
                 // The dialog owns cleanup; deleting here made the preview and its
                 // "Save TIFF" action point at a file that no longer existed.
+            } catch (exportError: OutOfMemoryError) {
+                fits.delete()
+                enhanced.delete()
+                output.delete()
+                return "ERROR|Memori habis saat ekspor. File sementara dibersihkan; coba ekspor JPEG saja atau gunakan resolusi lebih rendah."
             } catch (exportError: Exception) {
                 fits.delete()
                 enhanced.delete()
@@ -580,6 +585,8 @@ object Starforge16StackingWorkflow {
                 "|BACKGROUND:" + (exportSource == gradientCorrected) + "|DENOISE:" + (finalSource == enhanced) + "|FITS:" + fits.absolutePath + "|" + tiffGalleryResult + "|" + galleryResult
         } catch (error: InterruptedException) {
             "ERROR|Proses stacking dibatalkan"
+        } catch (error: OutOfMemoryError) {
+            "ERROR|Memori perangkat tidak cukup pada tahap stacking/ekspor. Frame kerja akan dibersihkan; kurangi resolusi atau jumlah frame untuk sesi ini."
         } catch (error: UnsatisfiedLinkError) {
             "ERROR|Native RGB calibration engine tidak tersedia"
         } catch (error: Exception) {
