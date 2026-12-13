@@ -217,3 +217,38 @@ mod tests {
         assert!(composite_layers(&[0.0; 3], &[f32::NAN; 3], 1.0, &mut output).is_err());
     }
 }
+
+
+pub mod stacking;
+
+/// C ABI for 16-bit RGB frame integration. Each frame contains pixel_count * 3
+/// samples; optional masks contain one byte per pixel. Returns false on invalid input.
+#[no_mangle]
+pub unsafe extern "C" fn sf_stack_rgb16(
+    frames: *const *const u16, masks: *const *const u8,
+    frame_count: usize, pixel_count: usize, method: i32, output: *mut u16,
+) -> bool {
+    if frames.is_null() || output.is_null() || frame_count < 2 || pixel_count == 0 {
+        return false;
+    }
+    let Some(sample_count) = pixel_count.checked_mul(3) else { return false; };
+    // SAFETY: caller must provide frame_count pointers, each readable for
+    // sample_count u16 values, and output writable for sample_count u16 values.
+    let frame_ptrs = unsafe { std::slice::from_raw_parts(frames, frame_count) };
+    if frame_ptrs.iter().any(|p| p.is_null()) { return false; }
+    let frame_slices: Vec<&[u16]> = frame_ptrs.iter()
+        .map(|&p| unsafe { std::slice::from_raw_parts(p, sample_count) }).collect();
+    let mask_slices: Option<Vec<&[u8]>> = if masks.is_null() { None } else {
+        let ptrs = unsafe { std::slice::from_raw_parts(masks, frame_count) };
+        if ptrs.iter().any(|p| p.is_null()) { return false; }
+        Some(ptrs.iter().map(|&p| unsafe { std::slice::from_raw_parts(p, pixel_count) }).collect())
+    };
+    let out = unsafe { std::slice::from_raw_parts_mut(output, sample_count) };
+    stacking::stack_rgb16(&frame_slices, mask_slices.as_deref(), pixel_count, method, out)
+}
+
+/// Version of the portable STARFORGE Rust core.
+#[no_mangle]
+pub extern "C" fn sf_core_version() -> *const std::os::raw::c_char {
+    concat!(env!("CARGO_PKG_VERSION"), "\0").as_ptr().cast()
+}
