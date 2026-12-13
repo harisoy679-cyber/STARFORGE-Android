@@ -9,6 +9,7 @@ on:
       - "*.zip"
       - "app/**"
       - "app/src/main/cpp/**"
+      - "rust/**"
       - "tests/**"
       - "docs/**"
       - "build.gradle.kts"
@@ -144,20 +145,28 @@ jobs:
 
           echo "Update STARFORGE berhasil diterapkan."
 
-      # 4. Java 17
+      # 4. Rust portable core tests
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Test Rust core
+        working-directory: rust/starforge-core
+        run: cargo test --locked
+
+      # 6. Java 17
       - name: Set up Java 17
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: "17"
 
-      # 5. Gradle
+      # 7. Gradle
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.11.1"
 
-      # 6. Android SDK
+      # 8. Android SDK
       - name: Install Android SDK components
         shell: bash
         run: |
@@ -176,7 +185,7 @@ jobs:
             "ndk;27.2.12479018" \
             "cmake;3.22.1"
 
-      # 7. Bangun LibRaw untuk Android
+      # 9. Bangun LibRaw untuk Android
       - name: Build LibRaw for Android
         shell: bash
         run: |
