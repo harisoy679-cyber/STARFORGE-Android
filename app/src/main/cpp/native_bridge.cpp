@@ -5,9 +5,27 @@
 #include <cstdint>
 #include <fstream>
 #include <string>
+#include <cmath>
+
+extern "C" int32_t sf_composite_layers(const float*, const float*, float, float*, size_t);
 
 static jstring makeResult(JNIEnv* env, const std::string& value) {
     return env->NewStringUTF(value.c_str());
+}
+
+extern "C"
+JNIEXPORT jstring JNICALL
+Java_org_starforge_android_NativeBridge_rustCoreSelfTest(JNIEnv* env, jobject) {
+    const float base[3] = {0.1f, 0.2f, 0.3f};
+    const float stars[3] = {0.4f, -0.2f, 0.1f};
+    float output[3] = {};
+    const int status = sf_composite_layers(base, stars, 0.5f, output, 3);
+    if (status != 0 || std::fabs(output[0] - 0.3f) > 1.0e-6f ||
+        std::fabs(output[1] - 0.1f) > 1.0e-6f ||
+        std::fabs(output[2] - 0.35f) > 1.0e-6f) {
+        return makeResult(env, "RUST_CORE_TEST_FAILED|status=" + std::to_string(status));
+    }
+    return makeResult(env, "RUST_CORE_OK|RGB32F compositor linked and verified");
 }
 
 extern "C"
