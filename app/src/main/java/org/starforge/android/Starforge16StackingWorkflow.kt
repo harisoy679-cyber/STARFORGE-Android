@@ -384,12 +384,21 @@ object Starforge16StackingWorkflow {
             }
             val fits = File(output.parentFile, output.nameWithoutExtension + ".fits")
             val tiff = File(output.parentFile, output.nameWithoutExtension + ".tif")
+            var galleryResult = "GALLERY:NOT_SAVED"
             try {
                 onProgress("Mengekspor hasil FITS dan TIFF")
                 StarforgeExport16.exportFits(finalSource, fits)
                 StarforgeExport16.exportTiff(finalSource, tiff)
-                // PPM is an internal full-resolution working copy. FITS and TIFF
-                // are the deliverables, so discard this extra copy after export.
+                // Create a Gallery-friendly JPEG view; preserve the 16-bit masters.
+                onProgress("Membuat JPEG pratinjau untuk Galeri")
+                val gallery = ImageExportManager.savePpmPreviewToGallery(
+                    context, finalSource, is16Bit = true, maxDimension = 2560
+                )
+                galleryResult = gallery.fold(
+                    { "GALLERY:SAVED:$it" },
+                    { "GALLERY:ERROR:${it.message ?: "ekspor JPEG gagal"}" }
+                )
+                // PPM is an internal working copy; FITS/TIFF remain scientific masters.
                 output.delete()
             } catch (exportError: Exception) {
                 fits.delete(); tiff.delete()
@@ -403,7 +412,7 @@ object Starforge16StackingWorkflow {
                         }
             result + "|REGISTERED|" + registrationReports.joinToString(",") +
                 "|CROP:" + crop.width + "x" + crop.height +
-                "|BACKGROUND:" + (exportSource == gradientCorrected) + "|OPENCV:" + (finalSource == enhanced) + "|FITS:" + fits.absolutePath + "|TIFF:" + tiff.absolutePath
+                "|BACKGROUND:" + (exportSource == gradientCorrected) + "|OPENCV:" + (finalSource == enhanced) + "|FITS:" + fits.absolutePath + "|TIFF:" + tiff.absolutePath + "|" + galleryResult
         } catch (error: UnsatisfiedLinkError) {
             "ERROR|Native RGB calibration engine tidak tersedia"
         } catch (error: Exception) {
