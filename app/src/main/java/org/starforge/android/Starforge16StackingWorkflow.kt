@@ -359,10 +359,14 @@ object Starforge16StackingWorkflow {
             }
             // Pick the sharpest/highest-star-count frame as the registration reference,
             // rather than assuming the first imported exposure is the best one.
+            // Large runs cap detector feature counts to keep per-frame registration
+            // work and temporary detector allocations bounded. The 2,500-star cap
+            // still provides ample spatial coverage for the affine fit.
+            val registrationStarLimit = if (grayFiles.size >= 500) 2500 else 4000
             val quality = grayFiles.mapIndexed { index, gray ->
                 checkCancelled()
                 onProgress("Menilai kualitas frame " + (index + 1) + "/" + grayFiles.size)
-                val q = DssNativeBridge.measureFrameQuality(gray.absolutePath, 1200.0, 4000)
+                val q = DssNativeBridge.measureFrameQuality(gray.absolutePath, 1200.0, registrationStarLimit)
                 if (q.size >= 4) q else doubleArrayOf(0.0, 0.0, 1.0, 0.0)
             }
             val starCounts = quality.map { it[0].toInt() }
@@ -393,7 +397,7 @@ object Starforge16StackingWorkflow {
                 onProgress("Menyelaraskan bintang " + (index + 1) + "/" + grayFiles.size)
                 val fit = DssNativeBridge.registerAffine(
                     grayFiles[referenceIndex].absolutePath, grayFiles[index].absolutePath,
-                    1200.0, 4000, REGISTRATION_TOLERANCE_PX
+                    1200.0, registrationStarLimit, REGISTRATION_TOLERANCE_PX
                 )
                 if (fit.size < 9) {
                     registrationReports.add("F" + (index + 1) + ":REJECTED_NO_MATCH_Q" + "%.3f".format(java.util.Locale.US, quality[index][3]))
