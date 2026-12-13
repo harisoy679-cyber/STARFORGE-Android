@@ -218,7 +218,17 @@ object Starforge16StackingWorkflow {
                     val totalInputs = lightFrames.size.toLong() + darkFrames.size +
                         flatFrames.size + biasFrames.size
                     val masterCount = listOf(darkFrames, flatFrames, biasFrames).count { it.size > 1 }
-                    val estimatedPeak = frameBytes * (totalInputs + lightFrames.size + 1L + masterCount) * 1.15
+                    // LIGHT conversions are replaced by aligned outputs one at a time.
+                    // Do not count a second complete LIGHT set when calibration is off:
+                    // that false 2x estimate rejects valid 100-frame sessions on phones.
+                    // With calibration, decoded RAW caches may coexist with calibrated LIGHTs.
+                    val calibrationRequested = darkFrames.isNotEmpty() ||
+                        flatFrames.isNotEmpty() || biasFrames.isNotEmpty()
+                    val calibrationCopies = if (calibrationRequested) lightFrames.size.toLong() else 0L
+                    // Reserve two full-frame equivalents for integration + denoised master,
+                    // plus calibration masters and 10% filesystem/header safety margin.
+                    val estimatedPeak = frameBytes *
+                        (totalInputs + calibrationCopies + 2L + masterCount) * 1.10
                     val available = context.cacheDir.usableSpace.toDouble()
                     if (estimatedPeak > available) {
                         failureMessage = "Ruang penyimpanan tidak cukup untuk stacking aman. " +
