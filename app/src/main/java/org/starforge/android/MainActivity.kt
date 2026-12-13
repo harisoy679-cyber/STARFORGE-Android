@@ -54,6 +54,7 @@ class MainActivity : Activity() {
         RgbStackingManager.METHOD_KAPPA_SIGMA_CLIPPING
 
     private val inspectionExecutor = Executors.newSingleThreadExecutor()
+    @Volatile private var activeStackThread: Thread? = null
 
     private val bg = Color.rgb(8, 11, 16)
     private val panel = Color.rgb(26, 29, 36)
@@ -564,6 +565,13 @@ class MainActivity : Activity() {
     // --------------------------------------------------
 
     private fun start16BitStacking() {
+        val running = activeStackThread
+        if (running != null) {
+            inspectionStatus.text = "Meminta pembatalan… menunggu tahap aman berikutnya"
+            process16Button.text = "CANCELLING…"
+            running.interrupt()
+            return
+        }
         val lightFrames = frames[FrameType.LIGHT].orEmpty().toList()
 
         if (lightFrames.size < 2) {
@@ -596,7 +604,9 @@ class MainActivity : Activity() {
             "STARFORGE 16-bit stacking started..."
 
         inspectionExecutor.execute {
-            val result = Starforge16StackingWorkflow.process(
+            activeStackThread = Thread.currentThread()
+            val result = try {
+                Starforge16StackingWorkflow.process(
                 this@MainActivity,
                 lightFrames,
                 method,
@@ -609,7 +619,11 @@ class MainActivity : Activity() {
                     }
                 },
                 outputTreeUri = outputFolderUri
-            )
+                )
+            } finally {
+                activeStackThread = null
+                Thread.interrupted() // clear cancellation flag before executor reuse
+            }
 
             runOnUiThread {
                 if (isFinishing || isDestroyed) {
