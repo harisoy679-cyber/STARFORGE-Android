@@ -25,6 +25,39 @@ object Starforge16StackingWorkflow {
 
     private data class Crop(val left: Int, val top: Int, val width: Int, val height: Int)
 
+    private fun checkCancelled() {
+        if (Thread.currentThread().isInterrupted) {
+            throw InterruptedException("Proses stacking dibatalkan")
+        }
+    }
+
+    private fun cacheKey(label: String, files: List<File>): String {
+        val source = buildString {
+            append(label)
+            files.forEach { file ->
+                append('|').append(file.canonicalPath)
+                append('|').append(file.length())
+                append('|').append(file.lastModified())
+            }
+        }
+        return java.security.MessageDigest.getInstance("SHA-256")
+            .digest(source.toByteArray())
+            .joinToString("") { "%02x".format(it) }
+    }
+
+    private fun trimMasterCache(directory: File, keep: File) {
+        val files = directory.listFiles()?.filter {
+            it.isFile && it.name.startsWith("master_") && it != keep
+        }?.sortedBy { it.lastModified() } ?: return
+        var total = files.sumOf { it.length() } + keep.length()
+        val limit = 768L * 1024L * 1024L
+        for (file in files) {
+            if (total <= limit) break
+            val size = file.length()
+            if (file.delete()) total -= size
+        }
+    }
+
     private fun readPpmDimensions(file: File): Pair<Int, Int> {
         file.inputStream().buffered().use { input ->
             fun token(): String {
@@ -135,6 +168,7 @@ object Starforge16StackingWorkflow {
         fun convertAll(items: List<Uri>, label: String): List<File>? {
             val result = mutableListOf<File>()
             for ((index, uri) in items.withIndex()) {
+                checkCancelled()
                 onProgress("Membaca " + label + " " + (index + 1) + "/" + items.size)
                 val converted = convert(context, uri)
                 if (converted.isFailure) {
@@ -155,8 +189,11 @@ object Starforge16StackingWorkflow {
                     return null
                 }
                 result.add(canonical)
-                // Track the file immediately so every early return also cleans it.
-                temporary.add(canonical)
+                // Decoded DNG cache files persist across sessions; ordinary
+                // conversion intermediates remain session-scoped.
+                if (!canonical.name.startsWith("starforge_raw16_cache_")) {
+                    temporary.add(canonical)
+                }
             }
             return result
         }
@@ -172,20 +209,36 @@ object Starforge16StackingWorkflow {
 
             fun master(files: List<File>, label: String): File? {
                 if (files.isEmpty()) return null
+                checkCancelled()
                 if (files.size == 1) return files.first()
-                val target = File(context.cacheDir, "starforge_master_" + label + "_" + System.nanoTime() + ".ppm")
-                // Calibration masters use arithmetic mean integration. It is a
-                // single-pass, linear operation and is substantially faster than
-                // per-pixel median sorting for large DARK/FLAT/BIAS sets.
-                // Random sensor noise averages down while preserving the linear
-                // response required by the calibration stage.
-                val result = RgbStacking16Manager.stack(
-                    files, target, RgbStackingManager.METHOD_AVERAGE
-                )
-                if (!result.startsWith("OK|")) {
-                    target.delete(); throw IllegalStateException("Master " + label + " gagal: " + result)
+                val cacheDir = File(context.cacheDir, "calibration_masters")
+                if (!cacheDir.exists() && !cacheDir.mkdirs()) {
+                    throw IllegalStateException("Tidak dapat membuat cache master kalibrasi")
                 }
-                temporary.add(target); return target
+                val target = File(cacheDir, "master_" + cacheKey(label, files) + ".ppm")
+                if (target.isFile && target.length() > 0L) {
+                    target.setLastModified(System.currentTimeMillis())
+                    onProgress("Memakai master " + label + " dari cache")
+                    return target
+                }
+                val working = File(cacheDir, "working_" + System.nanoTime() + ".ppm")
+                // Mean integration is linear and fast. Cache it by the exact
+                // source paths, sizes and timestamps to avoid rebuilding unchanged
+                // masters on every stacking session.
+                val result = RgbStacking16Manager.stack(
+                    files, working, RgbStackingManager.METHOD_AVERAGE
+                )
+                if (!result.startsWith("OK|") || !working.isFile || working.length() <= 0L) {
+                    working.delete()
+                    throw IllegalStateException("Master " + label + " gagal: " + result)
+                }
+                if (target.exists()) target.delete()
+                if (!working.renameTo(target)) {
+                    working.copyTo(target, overwrite = true)
+                    working.delete()
+                }
+                trimMasterCache(cacheDir, target)
+                return target
             }
             onProgress("Membuat master kalibrasi")
             val masterDark = master(darks, "dark")
@@ -198,6 +251,7 @@ object Starforge16StackingWorkflow {
             } else {
                 val calibrated = mutableListOf<File>()
                 for ((index, light) in lights.withIndex()) {
+                    checkCancelled()
                     val target = File(context.cacheDir, "starforge_calibrated_" + System.nanoTime() + "_" + index + ".ppm")
                     val ok = DssNativeBridge.calibrateRgbPpm16(
                         light.absolutePath, masterDark?.absolutePath, masterFlat?.absolutePath,
@@ -223,6 +277,7 @@ object Starforge16StackingWorkflow {
             val registrationScale = 1
             val binCentre = (registrationScale - 1) / 2.0
             val grayFiles = calibratedLights.mapIndexed { index, file ->
+                checkCancelled()
                 onProgress("Menyiapkan luminance " + (index + 1) + "/" + calibratedLights.size)
                 val gray = File(context.cacheDir, "starforge_luma_" + System.nanoTime() + "_" + index + ".pgm")
                 if (!DssNativeBridge.createLuminancePgm16(file.absolutePath, gray.absolutePath, registrationScale)) {
@@ -235,6 +290,7 @@ object Starforge16StackingWorkflow {
             // Pick the sharpest/highest-star-count frame as the registration reference,
             // rather than assuming the first imported exposure is the best one.
             val quality = grayFiles.mapIndexed { index, gray ->
+                checkCancelled()
                 onProgress("Menilai kualitas frame " + (index + 1) + "/" + grayFiles.size)
                 val q = DssNativeBridge.measureFrameQuality(gray.absolutePath, 1200.0, 4000)
                 if (q.size >= 4) q else doubleArrayOf(0.0, 0.0, 1.0, 0.0)
@@ -331,6 +387,7 @@ object Starforge16StackingWorkflow {
             val fullFrameCrop = crop.left == 0 && crop.top == 0 &&
                 crop.width == dimensions.first && crop.height == dimensions.second
             for ((index, light) in registeredLights.withIndex()) {
+                checkCancelled()
                 onProgress("Mengoreksi posisi frame " + (index + 1) + "/" + registeredLights.size)
                 val t = transforms[index]
                 val identity = kotlin.math.abs(t[0] - 1.0) < 1e-9 &&
@@ -440,6 +497,8 @@ object Starforge16StackingWorkflow {
             "OK|OUTPUT:" + output.absolutePath + "|REGISTERED:" + registrationReports.joinToString(",") +
                 "|CROP:" + crop.width + "x" + crop.height +
                 "|BACKGROUND:" + (exportSource == gradientCorrected) + "|OPENCV:" + (finalSource == enhanced) + "|FITS:" + fits.absolutePath + "|" + tiffGalleryResult + "|" + galleryResult
+        } catch (error: InterruptedException) {
+            "ERROR|Proses stacking dibatalkan"
         } catch (error: UnsatisfiedLinkError) {
             "ERROR|Native RGB calibration engine tidak tersedia"
         } catch (error: Exception) {
