@@ -486,6 +486,50 @@ class MainActivity : Activity() {
         inspector.addView(inspectionResults, margin(0, 10, 0, 0))
         settingsPage.addView(inspector)
 
+
+        // Dedicated GraXpert background-extraction workspace.
+        val backgroundPage = page()
+        backgroundPage.addView(pageHeading("Background Extraction", "AI-powered sky background modelling"))
+        val bgIntro = card()
+        bgIntro.addView(label("GRAXPERT AI MODEL", 10f, accent, true))
+        bgIntro.addView(label("Import the official GraXpert background-extraction ONNX model. It is stored privately on this device and is not bundled into the APK.", 11f, muted, false), margin(0, 6, 0, 0))
+        bgIntro.addView(label("ON-DEVICE · PRIVATE MODEL · NO CLOUD UPLOAD", 9f, accent, true), margin(0, 10, 0, 0))
+        backgroundPage.addView(bgIntro, margin(0, 0, 0, 12))
+        val modelCard = card()
+        modelCard.addView(label("MODEL STATUS", 10f, accent, true))
+        graXpertModelStatus = label(GraXpertModelManager.status(this), 12f, white, false)
+        modelCard.addView(graXpertModelStatus, margin(0, 7, 0, 0))
+        modelCard.addView(actionButton("IMPORT GRAXPERT ONNX MODEL", Color.rgb(45, 48, 57)).apply {
+            setOnClickListener {
+                val pick = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                    addCategory(Intent.CATEGORY_OPENABLE)
+                    type = "*/*"
+                    putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("application/onnx", "application/octet-stream"))
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
+                }
+                startActivityForResult(pick, requestGraXpertModel)
+            }
+        }, margin(0, 12, 0, 0))
+        modelCard.addView(actionButton("VALIDATE MODEL", Color.rgb(45, 48, 57)).apply {
+            setOnClickListener {
+                graXpertModelStatus.text = "Validating ONNX graph…"
+                inspectionExecutor.execute {
+                    val result = GraXpertModelManager.validate(this@MainActivity)
+                    runOnUiThread {
+                        if (!isFinishing && !isDestroyed) {
+                            graXpertModelStatus.text = result
+                            Toast.makeText(this@MainActivity, result, Toast.LENGTH_LONG).show()
+                        }
+                    }
+                }
+            }
+        }, margin(0, 7, 0, 0))
+        backgroundPage.addView(modelCard, margin(0, 0, 0, 12))
+        val bgEngine = card()
+        bgEngine.addView(label("BACKGROUND EXTRACTION ENGINE", 10f, accent, true))
+        bgEngine.addView(label("Model import and ONNX graph validation are implemented first. Full-resolution 16-bit inference and subtraction will be enabled only after numerical-parity and memory tests pass.", 11f, muted, false), margin(0, 6, 0, 0))
+        backgroundPage.addView(bgEngine)
+
         root.addView(pages, LinearLayout.LayoutParams(-1, 0, 1f))
         val nav = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
