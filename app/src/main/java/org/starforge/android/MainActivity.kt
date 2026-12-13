@@ -606,7 +606,8 @@ class MainActivity : Activity() {
                     runOnUiThread {
                         if (!isFinishing && !isDestroyed) inspectionStatus.text = stage
                     }
-                }
+                },
+                outputTreeUri = outputFolderUri
             )
 
             runOnUiThread {
@@ -623,7 +624,7 @@ class MainActivity : Activity() {
                 if (result.startsWith("OK|")) {
                     val outputPath = Regex("""OUTPUT:([^|]+)""").find(result)?.groupValues?.getOrNull(1)
                     if (!outputPath.isNullOrBlank()) {
-                        Stack16PreviewDialog.show(this@MainActivity, File(outputPath))
+                        Stack16PreviewDialog.show(this@MainActivity, File(outputPath), outputFolderUri)
                     }
                     val fitsPath = Regex("""FITS:([^|]+)""").find(result)?.groupValues?.getOrNull(1)
                     val tiffPath = Regex("""TIFF:([^|]+)""").find(result)?.groupValues?.getOrNull(1)
@@ -757,7 +758,8 @@ class MainActivity : Activity() {
                     runOnUiThread {
                         if (!isFinishing && !isDestroyed) status.text = "Live preview • $count / $total frame"
                     }
-                }
+                },
+                outputTreeUri = outputFolderUri
             )
             runOnUiThread {
                 if (isFinishing || isDestroyed) return@runOnUiThread
