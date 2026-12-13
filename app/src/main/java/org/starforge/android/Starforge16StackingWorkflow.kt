@@ -210,8 +210,11 @@ object Starforge16StackingWorkflow {
                 }
                 calibrated
             }
-            // Star registration on downsampled luminance images.
-            val registrationScale = 2
+            // Keep native-resolution luminance for star registration.
+            // DNG stars can be only a few pixels wide; 2x binning merges faint
+            // stars into the background and degrades centroid/match precision.
+            // Full-resolution proxies are temporary PGM files, not full RGB copies.
+            val registrationScale = 1
             val binCentre = (registrationScale - 1) / 2.0
             val grayFiles = calibratedLights.mapIndexed { index, file ->
                 onProgress("Menyiapkan luminance " + (index + 1) + "/" + calibratedLights.size)
