@@ -19,3 +19,5 @@ CI runs Rust regression tests, 100-frame and 1,000-frame synthetic stress
 cases, native C++ regression tests, and randomized masked/unmasked parity
 comparisons. These tests validate the integration kernel; they do not yet
 measure full-resolution Android memory use or establish device-level throughput.
+
+The parallel tile worker closure was corrected after the first CI parser check; the next CI run is the authoritative validation of this revision.
