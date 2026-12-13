@@ -31,6 +31,31 @@ object Starforge16StackingWorkflow {
         }
     }
 
+    /**
+     * Remove orphaned working images left behind when Android kills the process,
+     * the device runs out of storage, or the user force-closes STARFORGE.
+     * Only STARFORGE-owned transient files are eligible; calibration and decoded
+     * RAW caches are deliberately preserved.
+     */
+    private fun cleanupOrphanedWorkingFiles(cacheDir: File) {
+        val now = System.currentTimeMillis()
+        val staleAfter = 6L * 60L * 60L * 1000L
+        val prefixes = listOf(
+            "starforge_rgb16_", "starforge_luma_", "starforge_aligned_",
+            "starforge_calibrated_", "starforge_live_preview_"
+        )
+        cacheDir.listFiles()?.forEach { file ->
+            if (!file.isFile) return@forEach
+            val ownedWorking = prefixes.any { file.name.startsWith(it) }
+            val oldStackMaster = file.name.startsWith("STARFORGE_Stacked16_") &&
+                now - file.lastModified() > staleAfter
+            if ((ownedWorking || oldStackMaster) &&
+                now - file.lastModified() > staleAfter) {
+                file.delete()
+            }
+        }
+    }
+
     private fun cacheKey(label: String, files: List<File>): String {
         val source = buildString {
             append(label)
@@ -202,6 +227,9 @@ object Starforge16StackingWorkflow {
             if (!context.cacheDir.exists() && !context.cacheDir.mkdirs()) {
                 return "ERROR|Tidak dapat membuat folder cache STARFORGE"
             }
+            // Reclaim stale intermediates from earlier force-closed/failed runs
+            // before creating dozens of large 16-bit working frames.
+            cleanupOrphanedWorkingFiles(context.cacheDir)
             val lights = convertAll(lightFrames, "LIGHT") ?: return "ERROR|" + failureMessage
             val darks = convertAll(darkFrames, "DARK") ?: return "ERROR|" + failureMessage
             val flats = convertAll(flatFrames, "FLAT") ?: return "ERROR|" + failureMessage
