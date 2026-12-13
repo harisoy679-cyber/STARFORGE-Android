@@ -174,8 +174,14 @@ object Starforge16StackingWorkflow {
                 if (files.isEmpty()) return null
                 if (files.size == 1) return files.first()
                 val target = File(context.cacheDir, "starforge_master_" + label + "_" + System.nanoTime() + ".ppm")
-                // Median masters suppress transient hot pixels and cosmic-ray outliers.
-                val result = RgbStacking16Manager.stack(files, target, RgbStackingManager.METHOD_MEDIAN)
+                // Calibration masters use arithmetic mean integration. It is a
+                // single-pass, linear operation and is substantially faster than
+                // per-pixel median sorting for large DARK/FLAT/BIAS sets.
+                // Random sensor noise averages down while preserving the linear
+                // response required by the calibration stage.
+                val result = RgbStacking16Manager.stack(
+                    files, target, RgbStackingManager.METHOD_AVERAGE
+                )
                 if (!result.startsWith("OK|")) {
                     target.delete(); throw IllegalStateException("Master " + label + " gagal: " + result)
                 }
