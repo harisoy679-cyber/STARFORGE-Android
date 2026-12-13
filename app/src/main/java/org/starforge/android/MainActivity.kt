@@ -538,12 +538,13 @@ class MainActivity : Activity() {
                         inspectionStatus.text = "Stack selesai. Membuat JPEG untuk Galeri…"
                         inspectionExecutor.execute {
                             val saved = ImageExportManager.savePpmPreviewToGallery(
-                                this@MainActivity, stackedFile, is16Bit = false
+                                this@MainActivity, stackedFile, is16Bit = false,
+                                outputTreeUri = outputFolderUri
                             )
                             runOnUiThread {
                                 if (!isFinishing && !isDestroyed) {
                                     inspectionStatus.text = saved.fold(
-                                        { "JPEG tersimpan di Galeri • Pictures/STARFORGE ($it)" },
+                                        { if (outputFolderUri == null) "JPEG tersimpan di Galeri • Pictures/STARFORGE ($it)" else "JPEG tersimpan • folder pilihan ($it)" },
                                         { "Stack selesai, tetapi JPEG Galeri gagal: ${it.message ?: "kesalahan ekspor"}" }
                                     )
                                     Toast.makeText(this@MainActivity, inspectionStatus.text, Toast.LENGTH_LONG).show()
