@@ -49,10 +49,9 @@ object Starforge16StackingWorkflow {
             val ownedWorking = prefixes.any { file.name.startsWith(it) }
             val oldStackMaster = file.name.startsWith("STARFORGE_Stacked16_") &&
                 now - file.lastModified() > staleAfter
-            if ((ownedWorking || oldStackMaster) &&
-                now - file.lastModified() > staleAfter) {
-                file.delete()
-            }
+            // A new stacking run is serialized by MainActivity, so no valid
+            // working file from a previous run is still in use here.
+            if (ownedWorking || oldStackMaster) file.delete()
         }
     }
 
