@@ -51,9 +51,9 @@ fn token<R: Read + Seek>(r: &mut R) -> Result<String, StreamError> {
     loop {
         if r.read(&mut b).map_err(|_| StreamError::InvalidHeader)? == 0 { break; }
         if b[0].is_ascii_whitespace() {
-            if b[0] == b'\\r' {
+            if b[0] == b'\r' {
                 let after_cr = r.stream_position().map_err(|_| StreamError::InvalidHeader)?;
-                if r.read(&mut b).map_err(|_| StreamError::InvalidHeader)? != 0 && b[0] != b'\\n' {
+                if r.read(&mut b).map_err(|_| StreamError::InvalidHeader)? != 0 && b[0] != b'\n' {
                     r.seek(SeekFrom::Start(after_cr)).map_err(|_| StreamError::InvalidHeader)?;
                 }
             }
