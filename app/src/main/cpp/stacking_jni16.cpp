@@ -223,22 +223,22 @@ Java_org_starforge_android_NativeBridge_stackRgbPpm16Files(
             return makeResult16(env, "ERROR|Image row too large");
         }
 
-        // Size bands from a strict scratch-memory budget. The previous fixed
-        // minimum of 16 rows could exceed 64 MiB by a large factor on sessions
-        // with many frames (e.g. 195 lights), causing memory pressure and slow
-        // garbage collection / paging on phones. Conversely, a 64-row ceiling
-        // caused excessive worker creation for ordinary 10-30 frame sessions.
-        // Use as many rows as fit, up to 256, but never force an oversized minimum.
+        // Bound the complete scratch footprint for robust methods. Each input
+        // row currently occupies both an encoded byte buffer and a uint16 buffer.
+        // Account for BOTH allocations (4 bytes per source byte) so frame count
+        // cannot silently multiply RAM beyond the 64 MiB working-set budget.
         constexpr std::size_t scratchBudgetBytes = 64U * 1024U * 1024U;
         constexpr std::size_t maxBandRows = 256;
         const std::size_t frameTotal = static_cast<std::size_t>(frameCount);
-        if (rowBytes > std::numeric_limits<std::size_t>::max() / 2U / frameTotal) {
+        if (rowBytes > std::numeric_limits<std::size_t>::max() / 4U / frameTotal) {
             return makeResult16(env, "ERROR|Image band memory estimate overflow");
         }
-        const std::size_t bytesPerBandRow = rowBytes * 2U * frameTotal;
+        const std::size_t bytesPerBandRow = rowBytes * 4U * frameTotal;
         const std::size_t budgetRows = scratchBudgetBytes / bytesPerBandRow;
-        const std::size_t bandRows = std::max<std::size_t>(
-            1U, std::min(budgetRows, maxBandRows));
+        if (budgetRows == 0) {
+            return makeResult16(env, "ERROR|Frame count and image width exceed the safe 64 MiB stacking buffer. Use smaller tiles or split the session.");
+        }
+        const std::size_t bandRows = std::min(budgetRows, maxBandRows);
         if (rowBytes > std::numeric_limits<std::size_t>::max() / bandRows) {
             return makeResult16(env, "ERROR|Image band too large");
         }
@@ -304,6 +304,11 @@ Java_org_starforge_android_NativeBridge_stackRgbPpm16Files(
                                 std::to_string(height) + "|" + outputFile);
         }
 
+        // Close the validation streams before integration. Reopen only the
+        // current source frame while filling a band; thousands of frames must
+        // not consume thousands of simultaneously open file descriptors.
+        for (auto& image : images) image.file.close();
+
         std::vector<std::vector<unsigned char>> byteBuffers(
             static_cast<std::size_t>(frameCount),
             std::vector<unsigned char>(bandBytes)
@@ -338,12 +343,16 @@ Java_org_starforge_android_NativeBridge_stackRgbPpm16Files(
                 const std::size_t index = static_cast<std::size_t>(i);
                 auto& bytes = byteBuffers[index];
                 auto& samples = bandBuffers[index];
-                images[index].file.read(
-                    reinterpret_cast<char*>(bytes.data()),
-                    static_cast<std::streamsize>(bytesThisBand)
-                );
-                if (images[index].file.gcount() !=
-                    static_cast<std::streamsize>(bytesThisBand)) {
+                std::ifstream input(inputFiles[index], std::ios::binary);
+                if (!input.is_open()) {
+                    output.close();
+                    std::remove(outputFile.c_str());
+                    return makeResult16(env, "ERROR|Cannot reopen frame " + std::to_string(i + 1));
+                }
+                input.seekg(images[index].dataOffset + static_cast<std::streamoff>(y * rowBytes));
+                input.read(reinterpret_cast<char*>(bytes.data()),
+                           static_cast<std::streamsize>(bytesThisBand));
+                if (input.gcount() != static_cast<std::streamsize>(bytesThisBand)) {
                     output.close();
                     std::remove(outputFile.c_str());
                     return makeResult16(
