@@ -530,7 +530,7 @@ class MainActivity : Activity() {
                 inspectionStatus.text = "Stacking result: $result"
 
                 if (result.startsWith("OK|")) {
-                    val outputPath = result.split("|").getOrNull(3)
+                    val outputPath = Regex("""OUTPUT:([^|]+)""").find(result)?.groupValues?.getOrNull(1)
 
                     if (!outputPath.isNullOrBlank()) {
                         val stackedFile = File(outputPath)
