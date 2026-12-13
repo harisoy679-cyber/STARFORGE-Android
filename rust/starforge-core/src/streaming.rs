@@ -270,7 +270,7 @@ mod tests {
         let out = dir.join("out.ppm");
         for p in [&a, &b] {
             let mut f = File::create(p).unwrap();
-            f.write_all(b"P6\\r\\n1 1\\r\\n65535\\r\\n").unwrap();
+            f.write_all(b"P6\r\n1 1\r\n65535\r\n").unwrap();
             for v in [0x1234u16, 0x2345, 0x3456] { f.write_all(&v.to_be_bytes()).unwrap(); }
         }
         stack_ppm16_files(&[a, b], &out, 0).unwrap();
