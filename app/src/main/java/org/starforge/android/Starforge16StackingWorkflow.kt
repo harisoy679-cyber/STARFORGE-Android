@@ -497,16 +497,18 @@ object Starforge16StackingWorkflow {
             }
             val result = RgbStacking16Manager.stack(alignedLights, output, method)
             if (!result.startsWith("OK|")) { output.delete(); return result }
-            // Preserve the integrated linear RGB master by default.
-            // Per-channel gradient subtraction and automatic local-contrast
-            // enhancement previously altered nebula hue and background colour.
-            // These operations must remain optional until independently
-            // validated against calibrated astronomical reference data.
-            onProgress("Mempertahankan warna asli hasil integrasi 16-bit")
+            // Apply restrained, edge-aware denoising after integration. The native
+            // pass streams three scanlines only: chroma speckle is reduced more
+            // strongly than luminance so faint nebula structure and star edges remain.
+            // Keep the untouched integrated master as a fallback if denoising fails.
+            onProgress("Mengurangi noise warna dan luminance secara edge-aware")
             val exportSource = output
-            val finalSource = output
+            val enhanced = File(output.parentFile, output.nameWithoutExtension + "_denoised.ppm")
+            val denoiseApplied = try {
+                AstroPostProcessing.denoiseChroma16(output.absolutePath, enhanced.absolutePath, 0.55)
+            } catch (_: Throwable) { false }
+            val finalSource = if (denoiseApplied && enhanced.isFile && enhanced.length() > 32L) enhanced else output
             val gradientCorrected = File(output.parentFile, output.nameWithoutExtension + "_gradient.ppm")
-            val enhanced = File(output.parentFile, output.nameWithoutExtension + "_enhanced.ppm")
             val fits = File(context.getExternalFilesDir(null) ?: context.filesDir,
                 "STARFORGE_16BIT_" + System.currentTimeMillis() + ".fits")
             var tiffGalleryResult = "TIFF:NOT_SAVED"
