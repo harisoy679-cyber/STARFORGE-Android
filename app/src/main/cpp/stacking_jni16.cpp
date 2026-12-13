@@ -247,7 +247,11 @@ Java_org_starforge_android_NativeBridge_stackRgbPpm16Files(
         }
         // Only decoded uint16 samples are retained per frame (6 bytes/pixel).
         // Encoded PPM bytes are streamed through one shared scratch buffer.
-        const std::size_t robustBytesPerPixel = frameTotal * 6U;
+        // Per tile pixel, each frame retains 6 bytes of decoded RGB16.
+        // Three shared buffers (encoded input, uint16 output, encoded output)
+        // add another 18 bytes/pixel. Include them in the budget; omitting these
+        // buffers made the actual peak exceed the advertised 64 MiB on large stacks.
+        const std::size_t robustBytesPerPixel = (frameTotal + 3U) * 6U;
         const std::size_t robustTilePixels = std::max<std::size_t>(
             1U, (scratchBudgetBytes * 3U / 4U) / robustBytesPerPixel);
         const std::size_t bandRows = averageRows;
