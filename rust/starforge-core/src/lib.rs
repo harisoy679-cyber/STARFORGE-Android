@@ -220,6 +220,7 @@ mod tests {
 
 
 pub mod stacking;
+pub mod streaming;
 
 /// C ABI for 16-bit RGB frame integration. Each frame contains pixel_count * 3
 /// samples; optional masks contain one byte per pixel. Returns false on invalid input.
