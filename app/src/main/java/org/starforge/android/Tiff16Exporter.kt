@@ -6,6 +6,8 @@ import android.content.Context
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
+import android.provider.DocumentsContract
+import android.net.Uri
 import java.io.BufferedInputStream
 import java.io.File
 import java.io.FileInputStream
@@ -20,72 +22,54 @@ object Tiff16Exporter {
 
     fun saveToGallery(
         context: Context,
-        ppmFile: File
+        ppmFile: File,
+        outputTreeUri: Uri? = null
     ): Result<String> {
-
-        if (!ppmFile.exists() || !ppmFile.isFile) {
-            return Result.failure(
-                Exception("File PPM16 tidak ditemukan")
-            )
+        if (!ppmFile.exists() || !ppmFile.isFile || ppmFile.length() <= 0L) {
+            return Result.failure(Exception("File PPM16 tidak ditemukan atau kosong"))
         }
-
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
-            return Result.failure(
-                Exception("Ekspor TIFF memerlukan Android 10 atau lebih baru")
-            )
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q && outputTreeUri == null) {
+            return Result.failure(Exception("Ekspor TIFF ke Galeri memerlukan Android 10 atau lebih baru"))
         }
-
-        val fileName =
-            "STARFORGE_16BIT_${System.currentTimeMillis()}.tiff"
-
-        val values = ContentValues().apply {
-            put(MediaStore.Images.Media.DISPLAY_NAME, fileName)
-            put(MediaStore.Images.Media.MIME_TYPE, "image/tiff")
-            put(
-                MediaStore.Images.Media.RELATIVE_PATH,
-                "${Environment.DIRECTORY_PICTURES}/STARFORGE"
-            )
-            put(MediaStore.Images.Media.IS_PENDING, 1)
-        }
-
-        var imageUri: android.net.Uri? = null
-
+        val fileName = "STARFORGE_16BIT_${System.currentTimeMillis()}.tiff"
+        var destination: Uri? = null
         return try {
             val resolver = context.contentResolver
-
-            imageUri = resolver.insert(
-                MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
-                values
-            ) ?: throw Exception("Tidak dapat membuat file di Galeri")
-
-            resolver.openOutputStream(imageUri, "w")?.use { output ->
-                writeTiff16(ppmFile, output)
-            } ?: throw Exception("Tidak dapat membuka file tujuan")
-
-            val completedValues = ContentValues().apply {
-                put(MediaStore.Images.Media.IS_PENDING, 0)
-            }
-
-            resolver.update(
-                imageUri,
-                completedValues,
-                null,
-                null
-            )
-
-            Result.success("Pictures/STARFORGE/$fileName")
-
-        } catch (error: Exception) {
-            imageUri?.let {
-                try {
-                    resolverDelete(context, it)
-                } catch (_: Exception) {
+            if (outputTreeUri != null) {
+                val parentId = DocumentsContract.getTreeDocumentId(outputTreeUri)
+                val parentUri = DocumentsContract.buildDocumentUriUsingTree(outputTreeUri, parentId)
+                destination = DocumentsContract.createDocument(resolver, parentUri, "image/tiff", fileName)
+                    ?: throw Exception("Tidak dapat membuat TIFF di folder pilihan")
+                resolver.openOutputStream(destination!!, "w")?.use { output ->
+                    writeTiff16(ppmFile, output)
+                } ?: throw Exception("Tidak dapat membuka TIFF di folder pilihan")
+                Result.success("$fileName (folder pilihan)")
+            } else {
+                val values = ContentValues().apply {
+                    put(MediaStore.Images.Media.DISPLAY_NAME, fileName)
+                    put(MediaStore.Images.Media.MIME_TYPE, "image/tiff")
+                    put(MediaStore.Images.Media.RELATIVE_PATH,
+                        "${Environment.DIRECTORY_PICTURES}/STARFORGE")
+                    put(MediaStore.Images.Media.IS_PENDING, 1)
                 }
+                destination = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
+                    ?: throw Exception("Tidak dapat membuat file TIFF di Galeri")
+                resolver.openOutputStream(destination!!, "w")?.use { output ->
+                    writeTiff16(ppmFile, output)
+                } ?: throw Exception("Tidak dapat membuka file TIFF tujuan")
+                val completed = ContentValues().apply {
+                    put(MediaStore.Images.Media.IS_PENDING, 0)
+                }
+                if (resolver.update(destination!!, completed, null, null) != 1) {
+                    throw Exception("TIFF dibuat tetapi gagal dipublikasikan ke Galeri")
+                }
+                Result.success("Pictures/STARFORGE/$fileName")
             }
-
-            Result.failure(
-                Exception(error.message ?: "Ekspor TIFF 16-bit gagal")
-            )
+        } catch (error: Exception) {
+            destination?.let { uri ->
+                try { context.contentResolver.delete(uri, null, null) } catch (_: Exception) {}
+            }
+            Result.failure(Exception(error.message ?: "Ekspor TIFF 16-bit gagal"))
         }
     }
 
