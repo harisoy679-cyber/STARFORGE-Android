@@ -350,10 +350,20 @@ Java_org_starforge_android_NativeBridge_stackRgbPpm16Files(
                     if(!input.is_open()){output.close();std::remove(outputFile.c_str());return makeResult16(env,"ERROR|Cannot reopen frame "+std::to_string(frame+1));}
                     bool ok=true;
                     const std::size_t rowTileBytes=cols*6U;
-                    for(std::size_t row=0;row<rows;++row) {
-                        const std::size_t offset=(y+row)*rowBytes+x*6U;
+                    if (x == 0 && cols == width) {
+                        // Full-width bands are contiguous on disk. Read them in
+                        // one operation instead of seeking once for every row.
+                        const std::size_t offset=y*rowBytes;
                         input.seekg(images[frame].dataOffset+static_cast<std::streamoff>(offset));
-                        if(!input.read(reinterpret_cast<char*>(bytes.data()+row*rowTileBytes),static_cast<std::streamsize>(rowTileBytes))){ok=false;break;}
+                        ok=input.read(reinterpret_cast<char*>(bytes.data()),
+                                      static_cast<std::streamsize>(tileBytes)).good();
+                    } else {
+                        for(std::size_t row=0;row<rows;++row) {
+                            const std::size_t offset=(y+row)*rowBytes+x*6U;
+                            input.seekg(images[frame].dataOffset+static_cast<std::streamoff>(offset));
+                            if(!input.read(reinterpret_cast<char*>(bytes.data()+row*rowTileBytes),
+                                           static_cast<std::streamsize>(rowTileBytes))){ok=false;break;}
+                        }
                     }
                     if(!ok){output.close();std::remove(outputFile.c_str());return makeResult16(env,"ERROR|Incomplete PPM16 data in frame "+std::to_string(frame+1));}
                     for(std::size_t k=0;k<samplesCount;++k){const std::size_t q=k*2U;samples[k]=static_cast<std::uint16_t>((static_cast<unsigned>(bytes[q])<<8)|bytes[q+1]);}
