@@ -18,7 +18,8 @@ int main(){
   std::normal_distribution<double> noise(0,40);std::uniform_int_distribution<int> any(0,65535),coin(0,99);
   for(std::size_t f=0;f<nf;++f){for(auto& v:frames[f]){int x=3000+(int)(rng()%977)+(int)noise(rng);int r=coin(rng);if(r==0)x=any(rng);else if(r==1)x=3000;v=(std::uint16_t)std::clamp(x,0,65535);}for(auto& m:masks[f])m=coin(rng)<20?0:255;}
   std::vector<const std::uint16_t*> fp;std::vector<const std::uint8_t*> mp;
-  for(auto& f:frames)fp.push_back(f.data());for(auto& m:masks)mp.push_back(m.data());
+  for(auto& f:frames) fp.push_back(f.data());
+  for(auto& m:masks) mp.push_back(m.data());
   for(int method=0;method<=4;++method){
    std::vector<std::uint16_t> old(pixels*3),rust(pixels*3);
    bool a=starforge_legacy::stackRgbFrames16(fp,pixels,method,old.data());
