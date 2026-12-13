@@ -621,7 +621,7 @@ class MainActivity : Activity() {
                     "16-bit stacking result: $result"
 
                 if (result.startsWith("OK|")) {
-                    val outputPath = result.split("|").getOrNull(3)
+                    val outputPath = Regex("""OUTPUT:([^|]+)""").find(result)?.groupValues?.getOrNull(1)
                     if (!outputPath.isNullOrBlank()) {
                         Stack16PreviewDialog.show(this@MainActivity, File(outputPath))
                     }
@@ -631,19 +631,11 @@ class MainActivity : Activity() {
                     // The processing files intentionally live in app cache. Publish the
                     // user-facing exports automatically so they are actually visible in
                     // Pictures/STARFORGE without requiring a second manual save step.
-                    if (!fitsPath.isNullOrBlank() || !tiffPath.isNullOrBlank()) {
+                    if (!fitsPath.isNullOrBlank()) {
                         inspectionStatus.text = "Stack selesai. Menyimpan hasil ke Pictures/STARFORGE…"
                         inspectionExecutor.execute {
                             val published = mutableListOf<String>()
                             val failures = mutableListOf<String>()
-                            if (!tiffPath.isNullOrBlank()) {
-                                try {
-                                    publishOutput(tiffPath, "image/tiff")
-                                    published.add("TIFF")
-                                } catch (error: Exception) {
-                                    failures.add("TIFF: " + (error.message ?: "gagal disimpan"))
-                                }
-                            }
                             if (!fitsPath.isNullOrBlank()) {
                                 try {
                                     publishOutput(fitsPath, "application/fits")
@@ -698,18 +690,14 @@ class MainActivity : Activity() {
     private fun publishLiveStackExports(result: String, status: TextView) {
         val fitsPath = Regex("""FITS:([^|]+)""").find(result)?.groupValues?.getOrNull(1)
         val tiffPath = Regex("""TIFF:([^|]+)""").find(result)?.groupValues?.getOrNull(1)
-        if (fitsPath.isNullOrBlank() && tiffPath.isNullOrBlank()) {
-            status.text = "Live stack selesai, tetapi file ekspor tidak ditemukan."
+        if (fitsPath.isNullOrBlank()) {
+            status.text = "Live stack selesai. TIFF sudah disimpan ke Pictures/STARFORGE."
             return
         }
         status.text = "Live stack selesai • menyimpan hasil…"
         inspectionExecutor.execute {
             val saved = mutableListOf<String>()
             val errors = mutableListOf<String>()
-            if (!tiffPath.isNullOrBlank()) {
-                try { publishOutput(tiffPath, "image/tiff"); saved.add("TIFF") }
-                catch (e: Exception) { errors.add("TIFF: " + (e.message ?: "gagal")) }
-            }
             if (!fitsPath.isNullOrBlank()) {
                 try { publishOutput(fitsPath, "application/fits"); saved.add("FITS") }
                 catch (e: Exception) { errors.add("FITS: " + (e.message ?: "gagal")) }
@@ -778,7 +766,7 @@ class MainActivity : Activity() {
                 if (result.startsWith("OK|")) {
                     status.text = "Live stack complete • ${lightFrames.size} source frames"
                     LiveStackPreviewDialog.finish(this@MainActivity, "Integration complete • final 16-bit result ready")
-                    val outputPath = result.split("|").getOrNull(3)
+                    val outputPath = Regex("""OUTPUT:([^|]+)""").find(result)?.groupValues?.getOrNull(1)
                     if (!outputPath.isNullOrBlank()) {
                         Stack16PreviewDialog.show(this@MainActivity, File(outputPath))
                     }
