@@ -87,9 +87,10 @@ fn read_tile(meta: &Ppm16, y: usize, x: usize, rows: usize, cols: usize, bytes: 
     let row_bytes = meta.width.checked_mul(6).ok_or(StreamError::Overflow)?;
     let tile_row_bytes = cols.checked_mul(6).ok_or(StreamError::Overflow)?;
     for row in 0..rows {
-        let offset = meta.data_offset
-            .checked_add(((y + row).checked_mul(row_bytes).ok_or(StreamError::Overflow)?)
-            .checked_add(x.checked_mul(6).ok_or(StreamError::Overflow)? ) as u64)
+        let row_offset = (y + row).checked_mul(row_bytes).ok_or(StreamError::Overflow)?;
+        let x_offset = x.checked_mul(6).ok_or(StreamError::Overflow)?;
+        let byte_offset = row_offset.checked_add(x_offset).ok_or(StreamError::Overflow)?;
+        let offset = meta.data_offset.checked_add(u64::try_from(byte_offset).map_err(|_| StreamError::Overflow)?)
             .ok_or(StreamError::Overflow)?;
         f.seek(SeekFrom::Start(offset)).map_err(|_| StreamError::ReadInput)?;
         let start = row.checked_mul(tile_row_bytes).ok_or(StreamError::Overflow)?;
@@ -189,7 +190,7 @@ pub unsafe extern "C" fn sf_stack_rgb16_ppm_files(
     if ptrs.iter().any(|p| p.is_null()) { return 1; }
     let out = match unsafe { CStr::from_ptr(output_path) }.to_str() { Ok(v) if !v.is_empty() => PathBuf::from(v), _ => return 1 };
     let mut paths = Vec::with_capacity(frame_count);
-    for p in ptrs {
+    for &p in ptrs {
         match unsafe { CStr::from_ptr(p) }.to_str() {
             Ok(v) if !v.is_empty() => paths.push(PathBuf::from(v)),
             _ => return 1,
