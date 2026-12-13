@@ -403,9 +403,8 @@ object Starforge16StackingWorkflow {
                     { "TIFF:SAVED:$it" },
                     { "TIFF:ERROR:${it.message ?: "ekspor TIFF gagal"}" }
                 )
-                if (tiffGalleryResult.startsWith("TIFF:ERROR:")) {
-                    throw IllegalStateException(tiffGalleryResult.removePrefix("TIFF:ERROR:"))
-                }
+                // A TIFF provider failure must not cancel the JPEG preview export.
+                // Keep the error in the result string and continue with other formats.
                 // Create a Gallery-friendly JPEG view; preserve the 16-bit masters.
                 onProgress("Membuat JPEG pratinjau untuk Galeri")
                 val gallery = ImageExportManager.savePpmPreviewToGallery(
