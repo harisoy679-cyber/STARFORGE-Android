@@ -396,8 +396,9 @@ object Starforge16StackingWorkflow {
                     { "GALLERY:SAVED:$it" },
                     { "GALLERY:ERROR:${it.message ?: "ekspor JPEG gagal"}" }
                 )
-                // PPM is an internal working copy; FITS/TIFF remain scientific masters.
-                output.delete()
+                // Keep the PPM master in cache until the preview dialog closes.
+                // The dialog owns cleanup; deleting here made the preview and its
+                // "Save TIFF" action point at a file that no longer existed.
             } catch (exportError: Exception) {
                 fits.delete()
                 return "ERROR|Stack berhasil tetapi ekspor FITS/TIFF gagal: " +
@@ -408,7 +409,7 @@ object Starforge16StackingWorkflow {
                 if (enhanced.exists()) enhanced.delete()
                 if (gradientCorrected.exists()) gradientCorrected.delete()
                         }
-            result + "|REGISTERED|" + registrationReports.joinToString(",") +
+            "OK|OUTPUT:" + output.absolutePath + "|REGISTERED:" + registrationReports.joinToString(",") +
                 "|CROP:" + crop.width + "x" + crop.height +
                 "|BACKGROUND:" + (exportSource == gradientCorrected) + "|OPENCV:" + (finalSource == enhanced) + "|FITS:" + fits.absolutePath + "|" + tiffGalleryResult + "|" + galleryResult
         } catch (error: UnsatisfiedLinkError) {
