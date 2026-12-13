@@ -393,9 +393,9 @@ Java_org_starforge_android_DssNativeBridge_calibrateRgbPpm16(
         const bool hd=!darkName.empty(), hf=!flatName.empty(), hb=!biasName.empty();
         if(hd&&!openPpm16(darkName,dark)) return JNI_FALSE;
         if(hf&&!openPpm16(flatName,flat)) return JNI_FALSE;
-        if(hb&&!openPpm16(biasName,bias)) return JNI_FALSE;
+        if(hb&&(hb && !openPpm16(biasName,bias))) return JNI_FALSE;
         auto same=[&](const Ppm16Stream& x){return x.width==light.width&&x.height==light.height;};
-        if((hd&&!same(dark))||(hf&&!same(flat))||(hb&&!same(bias))||(hf&&!hb)) return JNI_FALSE;
+        if((hd&&!same(dark))||(hf&&!same(flat))||(hb&&!same(bias))) return JNI_FALSE;
         const std::size_t samples=(std::size_t)light.width*3, bytes=samples*2;
         std::vector<unsigned char> l(bytes),d(bytes),f(bytes),b(bytes),o(bytes);
         // Keep the three 65,536-bin histograms on the heap. This is about 1.5 MiB;
@@ -413,11 +413,12 @@ Java_org_starforge_android_DssNativeBridge_calibrateRgbPpm16(
         long long flatSize=-1, flatTime=0, biasSize=-1, biasTime=0;
         if(hf){
             struct stat fi{}, bi{};
-            if(::stat(flatName.c_str(),&fi)==0 && ::stat(biasName.c_str(),&bi)==0){
+            if(::stat(flatName.c_str(),&fi)==0 && (!hb || ::stat(biasName.c_str(),&bi)==0)){
                 flatSize=(long long)fi.st_size;
                 flatTime=(long long)fi.st_mtim.tv_sec * 1000000000LL + fi.st_mtim.tv_nsec;
-                biasSize=(long long)bi.st_size;
-                biasTime=(long long)bi.st_mtim.tv_sec * 1000000000LL + bi.st_mtim.tv_nsec;
+                if(hb){ biasSize=(long long)bi.st_size;
+                    biasTime=(long long)bi.st_mtim.tv_sec * 1000000000LL + bi.st_mtim.tv_nsec;
+                } else { biasSize=0; biasTime=0; }
                 std::lock_guard<std::mutex> lock(flatCacheMutex);
                 if(flatCache.valid && flatCache.flat==flatName && flatCache.bias==biasName &&
                    flatCache.fs==flatSize && flatCache.fm==flatTime &&
@@ -429,18 +430,18 @@ Java_org_starforge_android_DssNativeBridge_calibrateRgbPpm16(
         if(hf && !normFromCache){
             for(std::size_t y=0;y<light.height;y++){
                 if(!flat.file.read((char*)f.data(),(std::streamsize)bytes)||
-                   !bias.file.read((char*)b.data(),(std::streamsize)bytes)) return JNI_FALSE;
+                   (hb && !bias.file.read((char*)b.data(),(std::streamsize)bytes))) return JNI_FALSE;
                 for(std::size_t i=0;i<samples;i++){
                     const std::size_t k=i*2;
                     const unsigned fv=((unsigned)f[k]<<8)|f[k+1];
-                    const unsigned bv=((unsigned)b[k]<<8)|b[k+1];
+                    const unsigned bv=hb?(((unsigned)b[k]<<8)|b[k+1]):0u;
                     const unsigned corrected=fv>bv?fv-bv:0u;
                     ++flatHistograms[i%3][corrected];
                 }
                 flatCount += samples/3;
             }
             if(flatCount==0) return JNI_FALSE;
-            flat.file.close(); bias.file.close();
+            flat.file.close(); if(hb) bias.file.close();
             if(!openPpm16(flatName,flat)||!openPpm16(biasName,bias)) return JNI_FALSE;
         }
         if(hf && !normFromCache) {
@@ -473,7 +474,7 @@ Java_org_starforge_android_DssNativeBridge_calibrateRgbPpm16(
                 double value=std::max(0.0, lightValue - subtractFrame);
                 if(hf){
                     const double fv=(double)(((unsigned)f[k]<<8)|f[k+1]);
-                    const double bv=(double)(((unsigned)b[k]<<8)|b[k+1]);
+                    const double bv=hb?(double)(((unsigned)b[k]<<8)|b[k+1]):0.0;
                     const double flatSignal=std::max(1.0,fv-bv);
                     // Per-channel normalization prevents a global RGB flat median
                     // from introducing a color cast; floor protects near-dead pixels.
