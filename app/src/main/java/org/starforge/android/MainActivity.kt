@@ -51,6 +51,8 @@ class MainActivity : Activity() {
     private val requestOutputFolder = 7402
     private val requestGraXpertModel = 7403
     private val requestGraXpertImage = 7404
+    private val requestStarNetModel = 7405
+    private lateinit var starNetModelStatus: TextView
     private lateinit var graXpertImageStatus: TextView
     private lateinit var graXpertModelStatus: TextView
     private val sessionPrefs by lazy { getSharedPreferences("starforge_session", MODE_PRIVATE) }
@@ -560,6 +562,39 @@ class MainActivity : Activity() {
             }
         }, margin(0, 7, 0, 0))
         backgroundPage.addView(modelCard, margin(0, 0, 0, 12))
+        val starNetCard = card()
+        starNetCard.addView(label("STARNET++ · STAR REMOVAL", 10f, accent, true))
+        starNetCard.addView(label("Import a StarNet-compatible ONNX model to prepare starless processing. The model remains private on this device; STARFORGE does not redistribute StarNet weights.", 11f, muted, false), margin(0, 6, 0, 0))
+        starNetModelStatus = label(StarNetModelManager.status(this), 12f, white, false)
+        starNetCard.addView(starNetModelStatus, margin(0, 7, 0, 0))
+        starNetCard.addView(actionButton("IMPORT STARNET ONNX MODEL", Color.rgb(45, 48, 57)).apply {
+            setOnClickListener {
+                val pick = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                    addCategory(Intent.CATEGORY_OPENABLE)
+                    type = "*/*"
+                    putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("application/onnx", "application/octet-stream"))
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
+                }
+                startActivityForResult(pick, requestStarNetModel)
+            }
+        }, margin(0, 10, 0, 0))
+        starNetCard.addView(actionButton("VALIDATE STARNET MODEL", Color.rgb(45, 48, 57)).apply {
+            setOnClickListener {
+                starNetModelStatus.text = "Validating ONNX graph…"
+                inspectionExecutor.execute {
+                    val result = StarNetModelManager.validate(this@MainActivity)
+                    runOnUiThread {
+                        if (!isFinishing && !isDestroyed) {
+                            starNetModelStatus.text = result
+                            Toast.makeText(this@MainActivity, result, Toast.LENGTH_LONG).show()
+                        }
+                    }
+                }
+            }
+        }, margin(0, 7, 0, 0))
+        starNetCard.addView(label("Starless inference and star-layer reconstruction are not enabled until the exact model's input/output pipeline is verified.", 10f, Color.rgb(210, 174, 125), false), margin(0, 8, 0, 0))
+        backgroundPage.addView(starNetCard, margin(0, 0, 0, 12))
+
         val bgEngine = card()
         bgEngine.addView(label("BACKGROUND EXTRACTION ENGINE", 10f, accent, true))
         bgEngine.addView(label("Model import and ONNX graph validation are implemented first. Full-resolution 16-bit inference and subtraction will be enabled only after numerical-parity and memory tests pass.", 11f, muted, false), margin(0, 6, 0, 0))
@@ -1171,6 +1206,21 @@ class MainActivity : Activity() {
                 graXpertImageStatus.text = displayName(uri)
             } catch (error: Exception) {
                 graXpertImageStatus.text = "Unable to open image: " + (error.message ?: "unknown error")
+            }
+            return
+        }
+
+        if (requestCode == requestStarNetModel) {
+            if (resultCode != RESULT_OK || data?.data == null) return
+            try {
+                val uri = data.data!!
+                val flags = data.flags and Intent.FLAG_GRANT_READ_URI_PERMISSION
+                if (flags != 0) contentResolver.takePersistableUriPermission(uri, flags)
+                val message = StarNetModelManager.importModel(this, uri)
+                starNetModelStatus.text = message
+                Toast.makeText(this, message, Toast.LENGTH_LONG).show()
+            } catch (error: Exception) {
+                starNetModelStatus.text = "Import failed: " + (error.message ?: "unknown error")
             }
             return
         }
