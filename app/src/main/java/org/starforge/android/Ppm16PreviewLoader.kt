@@ -185,6 +185,57 @@ object Ppm16PreviewLoader {
                         previewWidth, 1)
                     outputY++
                 }
+                // Display-only, edge-aware denoise. It reduces fine grain in
+                // smooth sky areas while protecting high-contrast stars and
+                // nebula boundaries. The 16-bit scientific master is untouched.
+                val pixels = IntArray(previewWidth * previewHeight)
+                bitmap.getPixels(pixels, 0, previewWidth, 0, 0, previewWidth, previewHeight)
+                val denoised = pixels.copyOf()
+                fun lum(color: Int): Double =
+                    0.2126 * ((color shr 16) and 0xFF) +
+                    0.7152 * ((color shr 8) and 0xFF) +
+                    0.0722 * (color and 0xFF)
+                for (yy in 1 until previewHeight - 1) {
+                    for (xx in 1 until previewWidth - 1) {
+                        val index = yy * previewWidth + xx
+                        val center = pixels[index]
+                        val centerY = lum(center)
+                        // Leave stars and bright compact details untouched.
+                        if (centerY > 150.0) continue
+                        var sumR = 0.0; var sumG = 0.0; var sumB = 0.0
+                        var sumW = 0.0
+                        for (dy in -1..1) for (dx in -1..1) {
+                            val sample = pixels[(yy + dy) * previewWidth + xx + dx]
+                            val delta = lum(sample) - centerY
+                            val spatial = if (dx == 0 && dy == 0) 1.0 else
+                                if (dx == 0 || dy == 0) 0.65 else 0.45
+                            val edge = kotlin.math.exp(-(delta * delta) / (2.0 * 18.0 * 18.0))
+                            val weight = spatial * edge
+                            sumR += ((sample shr 16) and 0xFF) * weight
+                            sumG += ((sample shr 8) and 0xFF) * weight
+                            sumB += (sample and 0xFF) * weight
+                            sumW += weight
+                        }
+                        if (sumW > 0.0) {
+                            val smooth = (0xFF shl 24) or
+                                ((sumR / sumW).toInt().coerceIn(0,255) shl 16) or
+                                ((sumG / sumW).toInt().coerceIn(0,255) shl 8) or
+                                (sumB / sumW).toInt().coerceIn(0,255)
+                            // Gentle blend: avoid waxy backgrounds or erased filaments.
+                            val amount = 0.35
+                            fun mix(shift: Int): Int {
+                                val a = (center shr shift) and 0xFF
+                                val b = (smooth shr shift) and 0xFF
+                                return (a * (1.0 - amount) + b * amount + 0.5)
+                                    .toInt().coerceIn(0,255)
+                            }
+                            denoised[index] = (0xFF shl 24) or
+                                (mix(16) shl 16) or (mix(8) shl 8) or mix(0)
+                        }
+                    }
+                }
+                bitmap.setPixels(denoised, 0, previewWidth, 0, 0,
+                    previewWidth, previewHeight)
                 bitmap
             }
         } catch (_: Exception) {
