@@ -35,9 +35,12 @@ object StarforgeStackingWorkflow {
 
             rgbFiles = conversion.getOrThrow()
 
-            val outputFile = File(
-                context.getExternalFilesDir(null),
-                "STARFORGE_Stacked_${System.currentTimeMillis()}.ppm"
+            // Keep the intermediate master in cache; the UI publishes the
+            // JPEG to Pictures/STARFORGE after the preview is opened.
+            val outputFile = File.createTempFile(
+                "starforge_legacy_stack_",
+                ".ppm",
+                context.cacheDir
             )
 
             val result = RgbStackingManager.stack(
@@ -51,7 +54,11 @@ object StarforgeStackingWorkflow {
                 return result
             }
 
-            "$result|${outputFile.absolutePath}|${outputFile.length()}"
+            if (!outputFile.isFile || outputFile.length() <= 0L) {
+                outputFile.delete()
+                return "ERROR|Hasil stacking legacy kosong atau tidak valid"
+            }
+            "OK|OUTPUT:${outputFile.absolutePath}|SIZE:${outputFile.length()}"
 
         } catch (error: Exception) {
             "ERROR|${error.message ?: "Stacking gagal"}"
