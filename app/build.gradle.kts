@@ -58,4 +58,5 @@ android {
 dependencies {
     // Bundles optimized Android native libraries for 16-bit astrophotography processing.
     implementation("org.opencv:opencv:4.10.0")
+    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.20.0")
 }
