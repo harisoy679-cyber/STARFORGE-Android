@@ -7,7 +7,7 @@ description = "Portable, memory-bounded pixel kernels for STARFORGE"
 
 [lib]
 name = "starforge_core"
-crate-type = ["staticlib"]
+crate-type = ["staticlib", "rlib"]
 
 [profile.release]
 opt-level = 3
