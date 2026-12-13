@@ -121,7 +121,8 @@ object Starforge16StackingWorkflow {
         darkFrames: List<Uri> = emptyList(), flatFrames: List<Uri> = emptyList(),
         biasFrames: List<Uri> = emptyList(),
         onProgress: (String) -> Unit = {},
-        onLivePreview: ((File, Int, Int) -> Unit)? = null
+        onLivePreview: ((File, Int, Int) -> Unit)? = null,
+        outputTreeUri: Uri? = null
     ): String {
         if (lightFrames.size < 2) return "ERROR|Minimal dua frame LIGHT diperlukan"
         if (method !in 0..RgbStackingManager.METHOD_MEDIAN_KAPPA_SIGMA_CLIPPING) return "ERROR|Metode stacking tidak valid"
@@ -380,7 +381,7 @@ object Starforge16StackingWorkflow {
                 // Publish a real 16-bit TIFF directly to Pictures/STARFORGE
                 // through MediaStore. A cacheDir TIFF is not a Gallery export.
                 onProgress("Menyimpan TIFF 16-bit ke Pictures/STARFORGE")
-                tiffGalleryResult = Tiff16Exporter.saveToGallery(context, finalSource).fold(
+                tiffGalleryResult = Tiff16Exporter.saveToGallery(context, finalSource, outputTreeUri).fold(
                     { "TIFF:SAVED:$it" },
                     { "TIFF:ERROR:${it.message ?: "ekspor TIFF gagal"}" }
                 )
@@ -390,7 +391,8 @@ object Starforge16StackingWorkflow {
                 // Create a Gallery-friendly JPEG view; preserve the 16-bit masters.
                 onProgress("Membuat JPEG pratinjau untuk Galeri")
                 val gallery = ImageExportManager.savePpmPreviewToGallery(
-                    context, finalSource, is16Bit = true, maxDimension = 2560
+                    context, finalSource, is16Bit = true, maxDimension = 2560,
+                    outputTreeUri = outputTreeUri
                 )
                 galleryResult = gallery.fold(
                     { "GALLERY:SAVED:$it" },
