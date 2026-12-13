@@ -152,9 +152,30 @@ object Ppm16PreviewLoader {
                             val lo = sourceRow[offset + 1].toInt() and 0xFF
                             return (hi shl 8) or lo
                         }
-                        val red = display(read16(p))
-                        val green = display(read16(p + 2))
-                        val blue = display(read16(p + 4))
+                        val sourceRed = read16(p)
+                        val sourceGreen = read16(p + 2)
+                        val sourceBlue = read16(p + 4)
+                        // Stretch luminance once, then apply the same gain to
+                        // all three channels. Independent per-channel asinh
+                        // stretches can shift faint nebula hues toward odd
+                        // greens/cyans or magenta. Luminance-only stretching
+                        // preserves the original RGB ratios (colour) as far
+                        // as the 8-bit display range allows.
+                        val luminance = (0.2126 * sourceRed +
+                            0.7152 * sourceGreen + 0.0722 * sourceBlue)
+                            .coerceIn(0.0, 65535.0)
+                        val normalized = ((luminance - black) / range)
+                            .coerceIn(0.0, 1.0)
+                        val stretched = (asinh(stretchStrength * normalized) /
+                            denominator).coerceIn(0.0, 1.0).pow(0.92)
+                        val targetLuminance = stretched * 65535.0
+                        val gain = if (luminance > 0.0)
+                            targetLuminance / luminance else 0.0
+                        fun scaled(channel: Int): Int =
+                            (channel * gain).toInt().coerceIn(0, 255)
+                        val red = scaled(sourceRed)
+                        val green = scaled(sourceGreen)
+                        val blue = scaled(sourceBlue)
                         outputRow[outputX] = (0xFF shl 24) or
                             (red shl 16) or (green shl 8) or blue
                         outputX++
