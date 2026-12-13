@@ -215,8 +215,12 @@ object Starforge16StackingWorkflow {
                     // all converted inputs, aligned LIGHT frames, one integration output,
                     // and up to three calibration masters, plus safety headroom.
                     val frameBytes = canonical.length().toDouble()
-                    val totalInputs = lightFrames.size.toLong() + darkFrames.size +
-                        flatFrames.size + biasFrames.size
+                    val allInputs = lightFrames + darkFrames + flatFrames + biasFrames
+                    // Reused DNG-to-PPM cache files already occupy storage and must not
+                    // be counted as new writes against usableSpace on repeat stacks.
+                    val uncachedInputs = allInputs.count {
+                        Raw16DemosaicManager.cachedPpm(context, it) == null
+                    }.toLong()
                     val masterCount = listOf(darkFrames, flatFrames, biasFrames).count { it.size > 1 }
                     // LIGHT conversions are replaced by aligned outputs one at a time.
                     // Do not count a second complete LIGHT set when calibration is off:
@@ -228,7 +232,7 @@ object Starforge16StackingWorkflow {
                     // Reserve two full-frame equivalents for integration + denoised master,
                     // plus calibration masters and 10% filesystem/header safety margin.
                     val estimatedPeak = frameBytes *
-                        (totalInputs + calibrationCopies + 2L + masterCount) * 1.10
+                        (uncachedInputs + calibrationCopies + 2L + masterCount) * 1.10
                     val available = context.cacheDir.usableSpace.toDouble()
                     if (estimatedPeak > available) {
                         failureMessage = "Ruang penyimpanan tidak cukup untuk stacking aman. " +
