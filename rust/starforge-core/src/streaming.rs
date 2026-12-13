@@ -252,6 +252,32 @@ mod tests {
         fs::remove_dir_all(dir).unwrap();
     }
     #[test]
+    fn streams_one_thousand_frame_paths_without_opening_them_all_at_once() {
+        let dir = temp_dir();
+        let a = dir.join("single.ppm");
+        let out = dir.join("out.ppm");
+        write_ppm(&a, &[[1234, 2345, 3456]]);
+        let frames = vec![a.clone(); 1000];
+        assert_eq!(stack_ppm16_files(&frames, &out, 0).unwrap(), (1, 1));
+        assert_eq!(read_ppm(&out), vec![1234, 2345, 3456]);
+        fs::remove_dir_all(dir).unwrap();
+    }
+    #[test]
+    fn parses_crlf_ppm_headers_without_consuming_first_pixel_byte() {
+        let dir = temp_dir();
+        let a = dir.join("a.ppm");
+        let b = dir.join("b.ppm");
+        let out = dir.join("out.ppm");
+        for p in [&a, &b] {
+            let mut f = File::create(p).unwrap();
+            f.write_all(b"P6\\r\\n1 1\\r\\n65535\\r\\n").unwrap();
+            for v in [0x1234u16, 0x2345, 0x3456] { f.write_all(&v.to_be_bytes()).unwrap(); }
+        }
+        stack_ppm16_files(&[a, b], &out, 0).unwrap();
+        assert_eq!(read_ppm(&out), vec![0x1234, 0x2345, 0x3456]);
+        fs::remove_dir_all(dir).unwrap();
+    }
+    #[test]
     fn rejects_in_place_output_to_protect_source_frames() {
         let dir = temp_dir();
         let a = dir.join("a.ppm"); let b = dir.join("b.ppm");
