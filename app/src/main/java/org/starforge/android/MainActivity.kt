@@ -121,7 +121,7 @@ class MainActivity : Activity() {
 
     override fun onRestoreInstanceState(savedInstanceState: Bundle) {
         super.onRestoreInstanceState(savedInstanceState)
-        currentPageIndex = savedInstanceState.getInt("starforge_page", currentPageIndex).coerceIn(0, 4)
+        currentPageIndex = savedInstanceState.getInt("starforge_page", currentPageIndex).coerceIn(0, 5)
         FrameType.values().forEach { type ->
             val saved = savedInstanceState.getStringArrayList("starforge_frames_" + type.name)
             if (saved != null) {
