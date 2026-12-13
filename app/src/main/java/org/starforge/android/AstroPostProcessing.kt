@@ -18,4 +18,9 @@ object AstroPostProcessing {
         gridSize: Int = 64,
         strength: Double = 0.85
     ): Boolean
+
+    /** Edge-aware 16-bit chroma denoise with a small luminance correction.
+     * Uses three scanlines of memory, preserving the integrated linear master.
+     */
+    external fun denoiseChroma16(inputPath: String, outputPath: String, strength: Double = 0.55): Boolean
 }
