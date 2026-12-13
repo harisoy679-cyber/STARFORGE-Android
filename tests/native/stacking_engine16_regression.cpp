@@ -71,6 +71,26 @@ int main() {
      assert(hundredOut[i]>=1190 && hundredOut[i]<=1210);
    }
  }
+ // Exercise the native robust integrators at the requested 1,000-frame scale.
+ // A compact synthetic image keeps CI runtime bounded while validating frame-count
+ // allocation, sample collection, outlier rejection and all four robust modes.
+ constexpr std::size_t thousandPixels=2048, thousandFrames=1000;
+ std::vector<std::vector<std::uint16_t>> thousand(thousandFrames,
+     std::vector<std::uint16_t>(thousandPixels*3));
+ p.clear();
+ for(std::size_t f=0;f<thousandFrames;++f) {
+   for(std::size_t i=0;i<thousandPixels*3;++i) {
+     const std::uint16_t base=static_cast<std::uint16_t>(1200+(f%5));
+     thousand[f][i]=(f==thousandFrames-1 && (i%3)==0)?50000:base;
+   }
+   p.push_back(thousand[f].data());
+ }
+ std::vector<std::uint16_t> thousandOut(thousandPixels*3);
+ for(int mode=1;mode<=4;++mode) {
+   assert(starforge::stackRgbFrames16(p,thousandPixels,mode,thousandOut.data()));
+   for(std::size_t i=0;i<thousandOut.size();++i)
+     assert(thousandOut[i]>=1190 && thousandOut[i]<=1210);
+ }
  std::array<std::uint64_t,65536> hist{};
  double flatMedian=0.0;
  hist[10]=1; hist[20]=1; hist[30]=1;
@@ -101,5 +121,5 @@ int main() {
  assert(!starforge::stackRgbFrames16Masked(mp,masks,2,0,nullptr));
  std::vector<const std::uint8_t*> shortMasks={m0.data()};
  assert(!starforge::stackRgbFrames16Masked(mp,shortMasks,2,0,maskedOut));
- std::cout<<"PASS: Average, Median, MAD Sigma Clipping, Kappa-Sigma and Median Kappa-Sigma Clipping, outlier rejection, even median, flat normalization histogram, full-range stress and invalid-input checks\n";
+ std::cout<<"PASS: Average, Median, MAD Sigma Clipping, Kappa-Sigma and Median Kappa-Sigma Clipping, outlier rejection, even median, flat normalization histogram, 100-frame and 1,000-frame robust stress, full-range and invalid-input checks\n";
 }
