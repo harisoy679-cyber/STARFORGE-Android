@@ -661,7 +661,8 @@ class MainActivity : Activity() {
                                         if (isNotEmpty()) append("\\n")
                                         append(
                                             if (galleryStatus.startsWith("SAVED:")) {
-                                                "JPEG Galeri tersimpan • Pictures/STARFORGE"
+                                                if (outputFolderUri == null) "JPEG Galeri tersimpan • Pictures/STARFORGE"
+                                                else "JPEG tersimpan • folder pilihan"
                                             } else {
                                                 "JPEG Galeri gagal: " + galleryStatus.removePrefix("ERROR:")
                                             }
