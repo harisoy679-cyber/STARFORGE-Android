@@ -508,23 +508,18 @@ class MainActivity : Activity() {
                     if (!outputPath.isNullOrBlank()) {
                         val stackedFile = File(outputPath)
                         StackPreviewDialog.show(this@MainActivity, stackedFile)
-                        inspectionStatus.text = "Stack selesai. Menyimpan file hasil…"
+                        inspectionStatus.text = "Stack selesai. Membuat JPEG untuk Galeri…"
                         inspectionExecutor.execute {
-                            try {
-                                publishOutput(stackedFile.absolutePath, "application/x-portable-pixmap")
-                                runOnUiThread {
-                                    if (!isFinishing && !isDestroyed) {
-                                        inspectionStatus.text = "Hasil PPM tersimpan • " +
-                                            if (outputFolderUri == null) "Pictures/STARFORGE" else "folder pilihan"
-                                        Toast.makeText(this@MainActivity, inspectionStatus.text, Toast.LENGTH_LONG).show()
-                                    }
-                                }
-                            } catch (error: Exception) {
-                                runOnUiThread {
-                                    if (!isFinishing && !isDestroyed) {
-                                        inspectionStatus.text = "Gagal menyimpan hasil: " + (error.message ?: "kesalahan I/O")
-                                        Toast.makeText(this@MainActivity, inspectionStatus.text, Toast.LENGTH_LONG).show()
-                                    }
+                            val saved = ImageExportManager.savePpmPreviewToGallery(
+                                this@MainActivity, stackedFile, is16Bit = false
+                            )
+                            runOnUiThread {
+                                if (!isFinishing && !isDestroyed) {
+                                    inspectionStatus.text = saved.fold(
+                                        { "JPEG tersimpan di Galeri • Pictures/STARFORGE ($it)" },
+                                        { "Stack selesai, tetapi JPEG Galeri gagal: ${it.message ?: "kesalahan ekspor"}" }
+                                    )
+                                    Toast.makeText(this@MainActivity, inspectionStatus.text, Toast.LENGTH_LONG).show()
                                 }
                             }
                         }
