@@ -51,7 +51,7 @@ class MainActivity : Activity() {
     private val requestOutputFolder = 7402
 
     private var selectedStackingMethod =
-        RgbStackingManager.METHOD_AVERAGE
+        RgbStackingManager.METHOD_KAPPA_SIGMA_CLIPPING
 
     private val inspectionExecutor = Executors.newSingleThreadExecutor()
 
@@ -287,7 +287,7 @@ class MainActivity : Activity() {
             adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_item, methods).also {
                 it.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
             }
-            setSelection(0)
+            setSelection(3)
             onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
                 override fun onItemSelected(parent: android.widget.AdapterView<*>?, view: android.view.View?, position: Int, id: Long) {
                     selectedStackingMethod = when (position) {
@@ -299,7 +299,7 @@ class MainActivity : Activity() {
                     }
                 }
                 override fun onNothingSelected(parent: android.widget.AdapterView<*>?) {
-                    selectedStackingMethod = RgbStackingManager.METHOD_AVERAGE
+                    selectedStackingMethod = RgbStackingManager.METHOD_KAPPA_SIGMA_CLIPPING
                 }
             }
         }

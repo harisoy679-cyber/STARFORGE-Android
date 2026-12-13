@@ -61,6 +61,7 @@ Java_org_starforge_android_NativeBridge_demosaicRawToPpm16(
         processor.imgdata.params.gamm[1] = 1.0;
         processor.imgdata.params.bright = 1.0f;
         processor.imgdata.params.highlight = 0;
+        processor.imgdata.params.adjust_maximum_thr = 0.0f;
 
         status = processor.dcraw_process();
         if (status != LIBRAW_SUCCESS) {

@@ -6,6 +6,8 @@ import android.provider.OpenableColumns
 import java.io.File
 
 object Starforge16StackingWorkflow {
+    private const val REGISTRATION_TOLERANCE_PX = 1.0
+    private const val MIN_RELATIVE_QUALITY = 0.6
     private fun convert(context: Context, uri: Uri): Result<File> {
         val name = try {
             context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
@@ -209,7 +211,8 @@ object Starforge16StackingWorkflow {
                 calibrated
             }
             // Star registration on downsampled luminance images.
-            val registrationScale = 4
+            val registrationScale = 2
+            val binCentre = (registrationScale - 1) / 2.0
             val grayFiles = calibratedLights.mapIndexed { index, file ->
                 onProgress("Menyiapkan luminance " + (index + 1) + "/" + calibratedLights.size)
                 val gray = File(context.cacheDir, "starforge_luma_" + System.nanoTime() + "_" + index + ".pgm")
@@ -232,6 +235,12 @@ object Starforge16StackingWorkflow {
             if (starCounts[referenceIndex] < 8 || quality[referenceIndex][3] <= 0.0) {
                 return "ERROR|Tidak ditemukan cukup bintang tajam untuk registrasi pada seluruh LIGHT"
             }
+            val bestScore = quality[referenceIndex][3]
+            val qualityRejected = quality.indices.filter {
+                it != referenceIndex && quality[it][3] < bestScore * MIN_RELATIVE_QUALITY
+            }.toSet()
+            val survivingByQuality = grayFiles.size - qualityRejected.size
+            val rejectedForQuality = if (survivingByQuality >= 2) qualityRejected else emptySet()
             val transforms = mutableListOf(doubleArrayOf(1.0, 0.0, 0.0, 0.0, 1.0, 0.0))
             val registrationReports = mutableListOf<String>()
             val registeredLights = mutableListOf<File>()
@@ -239,10 +248,17 @@ object Starforge16StackingWorkflow {
             registrationReports.add("F" + (referenceIndex + 1) + ":REFERENCE_" + starCounts[referenceIndex] + "STARS_Q" + "%.3f".format(java.util.Locale.US, quality[referenceIndex][3]))
             for (index in grayFiles.indices) {
                 if (index == referenceIndex) continue
+                if (index in rejectedForQuality) {
+                    registrationReports.add("F" + (index + 1) + ":REJECTED_BLURRY_Q" +
+                        "%.3f".format(java.util.Locale.US, quality[index][3]))
+                    calibratedLights[index].delete()
+                    temporary.remove(calibratedLights[index])
+                    continue
+                }
                 onProgress("Menyelaraskan bintang " + (index + 1) + "/" + grayFiles.size)
                 val fit = DssNativeBridge.registerAffine(
                     grayFiles[referenceIndex].absolutePath, grayFiles[index].absolutePath,
-                    1200.0, 4000, 3.0
+                    1200.0, 4000, REGISTRATION_TOLERANCE_PX
                 )
                 if (fit.size < 9) {
                     registrationReports.add("F" + (index + 1) + ":REJECTED_NO_MATCH_Q" + "%.3f".format(java.util.Locale.US, quality[index][3]))
@@ -259,7 +275,7 @@ object Starforge16StackingWorkflow {
                 val residualP95 = fit[8]
                 val valid = inliers >= 8 && ratio >= 0.35 && determinant > 0.0 &&
                     scaleX in 0.85..1.15 && scaleY in 0.85..1.15 &&
-                    residualP95.isFinite() && residualP95 <= 3.0 &&
+                    residualP95.isFinite() && residualP95 <= REGISTRATION_TOLERANCE_PX &&
                     fit.take(6).all { it.isFinite() }
                 if (!valid) {
                     registrationReports.add("F" + (index + 1) + ":REJECTED_" + inliers + "of" + matches + "_Q" + "%.3f".format(java.util.Locale.US, quality[index][3]))
@@ -268,8 +284,10 @@ object Starforge16StackingWorkflow {
                     continue
                 }
                 transforms.add(doubleArrayOf(
-                    fit[0], fit[1], fit[2] * registrationScale,
-                    fit[3], fit[4], fit[5] * registrationScale
+                    fit[0], fit[1], fit[2] * registrationScale +
+                        (1.0 - fit[0] - fit[1]) * binCentre,
+                    fit[3], fit[4], fit[5] * registrationScale +
+                        (1.0 - fit[3] - fit[4]) * binCentre
                 ))
                 registeredLights.add(calibratedLights[index])
                 registrationReports.add("F" + (index + 1) + ":KEEP_" + inliers + "of" + matches + "_Q" + "%.3f".format(java.util.Locale.US, quality[index][3]))

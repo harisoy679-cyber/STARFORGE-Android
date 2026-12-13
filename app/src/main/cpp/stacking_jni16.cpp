@@ -515,22 +515,30 @@ Java_org_starforge_android_DssNativeBridge_createLuminancePgm16(
         if (!out) return JNI_FALSE;
         out << "P5\n" << ow << " " << oh << "\n65535\n";
         std::vector<unsigned char> gray((std::size_t)ow * 2);
+        // Average each bin instead of decimating; this reduces aliasing in star centroids.
+        std::vector<double> sums((std::size_t)ow, 0.0);
+        std::vector<unsigned int> counts((std::size_t)ow, 0U);
         for (unsigned int y = 0; y < in.height; ++y) {
             if (!in.file.read((char*)row.data(), (std::streamsize)bytes)) {
                 out.close(); std::remove(outName.c_str()); return JNI_FALSE;
             }
-            if (y % (unsigned int)step != 0) continue;
-            unsigned int ox = 0;
-            for (unsigned int x = 0; x < in.width; x += (unsigned int)step) {
+            for (unsigned int x = 0; x < in.width; ++x) {
                 const std::size_t p = (std::size_t)x * 6;
                 const unsigned r = ((unsigned)row[p] << 8) | row[p + 1];
                 const unsigned g = ((unsigned)row[p + 2] << 8) | row[p + 3];
                 const unsigned b = ((unsigned)row[p + 4] << 8) | row[p + 5];
-                const unsigned short lum = (unsigned short)std::clamp(
-                    (int)std::lround(0.2126 * r + 0.7152 * g + 0.0722 * b), 0, 65535);
+                const std::size_t ox = x / (unsigned int)step;
+                sums[ox] += 0.2126 * r + 0.7152 * g + 0.0722 * b;
+                ++counts[ox];
+            }
+            const bool blockEnd = ((y + 1) % (unsigned int)step == 0) || (y + 1 == in.height);
+            if (!blockEnd) continue;
+            for (unsigned int ox = 0; ox < ow; ++ox) {
+                const double mean = counts[ox] ? sums[ox] / counts[ox] : 0.0;
+                const unsigned short lum = (unsigned short)std::clamp((int)std::lround(mean), 0, 65535);
                 gray[(std::size_t)ox * 2] = (unsigned char)(lum >> 8);
                 gray[(std::size_t)ox * 2 + 1] = (unsigned char)(lum & 255);
-                ++ox;
+                sums[ox] = 0.0; counts[ox] = 0U;
             }
             out.write((char*)gray.data(), (std::streamsize)gray.size());
             if (!out) { out.close(); std::remove(outName.c_str()); return JNI_FALSE; }

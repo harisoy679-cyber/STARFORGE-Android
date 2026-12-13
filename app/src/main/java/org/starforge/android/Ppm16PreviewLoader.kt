@@ -73,12 +73,59 @@ object Ppm16PreviewLoader {
         return 65535
     }
 
+    private fun boxBlur(src: ShortArray, w: Int, h: Int, radius: Int): ShortArray {
+        val tmp = ShortArray(src.size); val out = ShortArray(src.size)
+        val window = 2 * radius + 1
+        for (y in 0 until h) {
+            val base = y * w; var sum = 0
+            for (k in -radius..radius) sum += src[base + k.coerceIn(0, w - 1)]
+            for (x in 0 until w) {
+                tmp[base + x] = (sum / window).toShort()
+                sum += src[base + (x + radius + 1).coerceIn(0, w - 1)] -
+                    src[base + (x - radius).coerceIn(0, w - 1)]
+            }
+        }
+        for (x in 0 until w) {
+            var sum = 0
+            for (k in -radius..radius) sum += tmp[k.coerceIn(0, h - 1) * w + x]
+            for (y in 0 until h) {
+                out[y * w + x] = (sum / window).toShort()
+                sum += tmp[(y + radius + 1).coerceIn(0, h - 1) * w + x] -
+                    tmp[(y - radius).coerceIn(0, h - 1) * w + x]
+            }
+        }
+        return out
+    }
+
+    private fun smoothChroma(pixels: IntArray, w: Int, h: Int) {
+        val cb = ShortArray(pixels.size); val cr = ShortArray(pixels.size)
+        for (i in pixels.indices) {
+            val c = pixels[i]; val r = (c shr 16) and 255
+            val g = (c shr 8) and 255; val b = c and 255
+            val y = 0.299 * r + 0.587 * g + 0.114 * b
+            cb[i] = (b - y).toInt().toShort(); cr[i] = (r - y).toInt().toShort()
+        }
+        val cbBlur = boxBlur(cb, w, h, 3); val crBlur = boxBlur(cr, w, h, 3)
+        for (i in pixels.indices) {
+            val c = pixels[i]; val r = (c shr 16) and 255
+            val g = (c shr 8) and 255; val b = c and 255
+            val y = 0.299 * r + 0.587 * g + 0.114 * b
+            val weight = ((190.0 - y) / 80.0).coerceIn(0.0, 1.0)
+            val cbMix = cb[i] * (1.0 - weight) + cbBlur[i] * weight
+            val crMix = cr[i] * (1.0 - weight) + crBlur[i] * weight
+            val nr = y + crMix; val nb = y + cbMix
+            val ng = (y - 0.299 * nr - 0.114 * nb) / 0.587
+            pixels[i] = (0xFF shl 24) or (nr.toInt().coerceIn(0,255) shl 16) or
+                (ng.toInt().coerceIn(0,255) shl 8) or nb.toInt().coerceIn(0,255)
+        }
+    }
+
     fun load(file: File, maxDimension: Int = 1600): Bitmap? {
         if (!file.isFile || file.length() <= 0L || maxDimension <= 0) return null
 
         return try {
-            // Pass 1: estimate robust black/white points from sampled luminance.
-            val histogram = LongArray(4096)
+            // Estimate channel-wise sky pedestal for display only.
+            val channelHistogram = Array(3) { LongArray(4096) }
             var histogramCount = 0L
             BufferedInputStream(FileInputStream(file)).use { input ->
                 val header = readHeader(input) ?: return null
@@ -89,21 +136,39 @@ object Ppm16PreviewLoader {
                     if (y % sampleStep != 0) continue
                     for (x in 0 until header.width step sampleStep) {
                         val p = x * 6
-                        fun channel(offset: Int): Int {
-                            val hi = row[offset].toInt() and 0xFF
-                            val lo = row[offset + 1].toInt() and 0xFF
-                            return (hi shl 8) or lo
+                        for (ch in 0 until 3) {
+                            val v = ((row[p + ch * 2].toInt() and 255) shl 8) or
+                                (row[p + ch * 2 + 1].toInt() and 255)
+                            channelHistogram[ch][(v / 16).coerceIn(0, 4095)]++
                         }
-                        val luminance = (0.2126 * channel(p) +
-                            0.7152 * channel(p + 2) +
-                            0.0722 * channel(p + 4)).toInt().coerceIn(0, 65535)
-                        histogram[(luminance / 16).coerceIn(0, 4095)]++
                         histogramCount++
                     }
                 }
             }
             if (histogramCount == 0L) return null
-
+            val skyLevel = IntArray(3) { percentile(channelHistogram[it], histogramCount, 0.25) }
+            val histogram = LongArray(4096)
+            BufferedInputStream(FileInputStream(file)).use { input ->
+                val header = readHeader(input) ?: return null
+                val row = ByteArray(header.width * 6)
+                val sampleStep = max(1, max(header.width, header.height) / 1200)
+                for (y in 0 until header.height) {
+                    if (!readRow(input, row)) return null
+                    if (y % sampleStep != 0) continue
+                    for (x in 0 until header.width step sampleStep) {
+                        val p = x * 6
+                        fun neutral(ch: Int): Int {
+                            val v = ((row[p + ch * 2].toInt() and 255) shl 8) or
+                                (row[p + ch * 2 + 1].toInt() and 255)
+                            return (v - skyLevel[ch]).coerceAtLeast(0)
+                        }
+                        val lum = (0.2126 * neutral(0) + 0.7152 * neutral(1) +
+                            0.0722 * neutral(2)).toInt().coerceIn(0,65535)
+                        histogram[(lum / 16).coerceIn(0,4095)]++
+                    }
+                }
+            }
+            // Keep the low black percentile to avoid crushing faint nebulosity.
             val black = percentile(histogram, histogramCount, 0.005)
             val white = percentile(histogram, histogramCount, 0.9995)
                 .coerceAtLeast(black + 512).coerceAtMost(65535)
@@ -152,30 +217,27 @@ object Ppm16PreviewLoader {
                             val lo = sourceRow[offset + 1].toInt() and 0xFF
                             return (hi shl 8) or lo
                         }
-                        val sourceRed = read16(p)
-                        val sourceGreen = read16(p + 2)
-                        val sourceBlue = read16(p + 4)
-                        // Stretch luminance once, then apply the same gain to
-                        // all three channels. Independent per-channel asinh
-                        // stretches can shift faint nebula hues toward odd
-                        // greens/cyans or magenta. Luminance-only stretching
-                        // preserves the original RGB ratios (colour) as far
-                        // as the 8-bit display range allows.
-                        val luminance = (0.2126 * sourceRed +
-                            0.7152 * sourceGreen + 0.0722 * sourceBlue)
-                            .coerceIn(0.0, 65535.0)
-                        val normalized = ((luminance - black) / range)
-                            .coerceIn(0.0, 1.0)
+                        val sourceRed = (read16(p) - skyLevel[0]).coerceAtLeast(0)
+                        val sourceGreen = (read16(p + 2) - skyLevel[1]).coerceAtLeast(0)
+                        val sourceBlue = (read16(p + 4) - skyLevel[2]).coerceAtLeast(0)
+                        val luminance = (0.2126 * sourceRed + 0.7152 * sourceGreen +
+                            0.0722 * sourceBlue).coerceIn(0.0,65535.0)
+                        val normalized = ((luminance - black) / range).coerceIn(0.0,1.0)
                         val stretched = (asinh(stretchStrength * normalized) /
-                            denominator).coerceIn(0.0, 1.0).pow(0.92)
+                            denominator).coerceIn(0.0,1.0).pow(0.92)
                         val targetLuminance = stretched * 65535.0
-                        val gain = if (luminance > 0.0)
-                            targetLuminance / luminance else 0.0
-                        fun scaled(channel: Int): Int =
-                            (channel * gain / 257.0 + 0.5).toInt().coerceIn(0, 255)
-                        val red = scaled(sourceRed)
-                        val green = scaled(sourceGreen)
-                        val blue = scaled(sourceBlue)
+                        val gain = if (luminance > 0.0) targetLuminance / luminance else 0.0
+                        var rf = sourceRed * gain / 257.0
+                        var gf = sourceGreen * gain / 257.0
+                        var bf = sourceBlue * gain / 257.0
+                        val peak = max(rf, max(gf, bf))
+                        if (peak > 255.0) {
+                            val k = 255.0 / peak
+                            rf *= k; gf *= k; bf *= k
+                        }
+                        val red = (rf + 0.5).toInt().coerceIn(0,255)
+                        val green = (gf + 0.5).toInt().coerceIn(0,255)
+                        val blue = (bf + 0.5).toInt().coerceIn(0,255)
                         outputRow[outputX] = (0xFF shl 24) or
                             (red shl 16) or (green shl 8) or blue
                         outputX++
@@ -234,6 +296,7 @@ object Ppm16PreviewLoader {
                         }
                     }
                 }
+                smoothChroma(denoised, previewWidth, previewHeight)
                 bitmap.setPixels(denoised, 0, previewWidth, 0, 0,
                     previewWidth, previewHeight)
                 bitmap

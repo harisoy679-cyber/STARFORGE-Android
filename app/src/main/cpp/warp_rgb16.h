@@ -54,26 +54,34 @@ inline bool warpRgbPpm16File(const std::string& inputPath,const std::string& out
   double ry0=static_cast<double>(cropY+by),ry1=static_cast<double>(cropY+by+rows-1);
   double lo=std::numeric_limits<double>::max(),hi=-lo;
   for(int i=0;i<2;++i)for(double ry:{ry0,ry1}){double sy=mapY(xs[i],ry);lo=std::min(lo,sy);hi=std::max(hi,sy);}
-  long first=std::clamp<long>(static_cast<long>(std::floor(lo)),0,height-1);
-  long last=std::clamp<long>(static_cast<long>(std::floor(hi))+1,0,height-1);
+  long first=std::clamp<long>(static_cast<long>(std::floor(lo))-1,0,height-1);
+  long last=std::clamp<long>(static_cast<long>(std::floor(hi))+2,0,height-1);
   std::size_t count=static_cast<std::size_t>(last-first+1);
   source.resize(count*rowBytes);in.clear();
   in.seekg(offset+static_cast<std::streamoff>(first)*static_cast<std::streamoff>(rowBytes),std::ios::beg);
   if(!in.read(reinterpret_cast<char*>(source.data()),static_cast<std::streamsize>(source.size())))return fail();
-  auto sample=[&](long y,long x,int c)->double{const unsigned char* p=source.data()+
+  auto sample=[&](long y,long x,int c)->double{
+   y=std::clamp<long>(y,first,last);x=std::clamp<long>(x,0,width-1);
+   const unsigned char* p=source.data()+
    static_cast<std::size_t>(y-first)*rowBytes+static_cast<std::size_t>(x)*6U+static_cast<std::size_t>(c)*2U;
    return static_cast<double>((static_cast<unsigned>(p[0])<<8)|p[1]);};
+  auto weights=[](double t,double w[4]){const double t2=t*t,t3=t2*t;
+   w[0]=(-t3+2.0*t2-t)*0.5;w[1]=(3.0*t3-5.0*t2+2.0)*0.5;
+   w[2]=(-3.0*t3+4.0*t2+t)*0.5;w[3]=(t3-t2)*0.5;};
   auto render=[&](int begin,int end){for(int y=begin;y<end;++y){
    unsigned char* dst=band.data()+static_cast<std::size_t>(y)*static_cast<std::size_t>(outputWidth)*6U;
    double ry=static_cast<double>(cropY+by+y);
    for(int x=0;x<outputWidth;++x){double rx=static_cast<double>(cropX+x);
     double sx=std::clamp(mapX(rx,ry),0.0,maxX-1e-6),sy=std::clamp(mapY(rx,ry),0.0,maxY-1e-6);
     long x0=static_cast<long>(std::floor(sx)),y0=static_cast<long>(std::floor(sy));
-    y0=std::clamp<long>(y0,first,last-1<first?first:last-1);
-    long y1=std::min<long>(y0+1,last);double fx=sx-x0,fy=std::clamp(sy-y0,0.0,1.0);
-    for(int c=0;c<3;++c){double top=sample(y0,x0,c)*(1-fx)+sample(y0,x0+1,c)*fx;
-     double bottom=sample(y1,x0,c)*(1-fx)+sample(y1,x0+1,c)*fx;
-     long value=std::clamp<long>(std::lround(top*(1-fy)+bottom*fy),0L,65535L);
+    double wx[4],wy[4];weights(sx-static_cast<double>(x0),wx);weights(sy-static_cast<double>(y0),wy);
+    for(int c=0;c<3;++c){
+     double acc=0.0,mn=1e300,mx=-1e300;
+     for(int j=0;j<4;++j){double row=0.0;
+      for(int i=0;i<4;++i)row+=wx[i]*sample(y0-1+j,x0-1+i,c);
+      acc+=wy[j]*row;}
+     for(int j=1;j<=2;++j)for(int i=1;i<=2;++i){const double v=sample(y0-1+j,x0-1+i,c);mn=std::min(mn,v);mx=std::max(mx,v);}
+     long value=std::clamp<long>(std::lround(std::clamp(acc,mn,mx)),0L,65535L);
      unsigned char* q=dst+static_cast<std::size_t>(x)*6U+static_cast<std::size_t>(c)*2U;
      q[0]=static_cast<unsigned char>(value>>8);q[1]=static_cast<unsigned char>(value&255);}}}};
   if(workers<=1||rows<8)render(0,rows);else{
