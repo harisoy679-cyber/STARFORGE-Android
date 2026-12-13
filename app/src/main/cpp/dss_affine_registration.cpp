@@ -237,7 +237,51 @@ Java_org_starforge_android_DssNativeBridge_registerAffine(JNIEnv* e,jobject,jstr
   }
   if(in.size()>bestIn.size()){bestIn.swap(in);std::copy(m,m+6,bestM);}
  }
- if(bestIn.size()>=3)starforge::registration::fitAffine(pairs,bestIn,bestM);
- jdouble out[8]={bestM[0],bestM[1],bestM[2],bestM[3],bestM[4],bestM[5],(double)bestIn.size(),(double)pairs.size()};
- auto r=e->NewDoubleArray(8);if(r)e->SetDoubleArrayRegion(r,0,8,out);return r;
+ if(bestIn.size()<8 || !starforge::registration::fitAffine(pairs,bestIn,bestM))
+  return e->NewDoubleArray(0);
+
+ // Re-evaluate the refitted model. A large inlier count alone is unsafe in a
+ // crowded nebula: false correspondences can describe a mathematically valid
+ // but physically wrong affine transform and stretch every star radially.
+ std::vector<size_t> verified;
+ std::vector<double> residuals;
+ verified.reserve(bestIn.size()); residuals.reserve(bestIn.size());
+ double minX=std::numeric_limits<double>::max(), maxX=-minX;
+ double minY=std::numeric_limits<double>::max(), maxY=-minY;
+ for(size_t z=0;z<pairs.size();++z){
+  const auto&q=pairs[z];
+  const double x=bestM[0]*q.x+bestM[1]*q.y+bestM[2];
+  const double y=bestM[3]*q.x+bestM[4]*q.y+bestM[5];
+  const double error=std::hypot(x-q.u,y-q.v);
+  if(std::isfinite(error)&&error<=tol){
+   verified.push_back(z); residuals.push_back(error);
+   minX=std::min(minX,q.x);maxX=std::max(maxX,q.x);
+   minY=std::min(minY,q.y);maxY=std::max(maxY,q.y);
+  }
+ }
+ if(verified.size()<8 || !starforge::registration::fitAffine(pairs,verified,bestM))
+  return e->NewDoubleArray(0);
+ // Validate the affine linear part by its singular values. This accepts normal
+ // field rotation but rejects scale changes, strong shear and degenerate fits.
+ const double aa=bestM[0]*bestM[0]+bestM[3]*bestM[3];
+ const double bb=bestM[1]*bestM[1]+bestM[4]*bestM[4];
+ const double ab=bestM[0]*bestM[1]+bestM[3]*bestM[4];
+ const double trace=aa+bb;
+ const double disc=std::sqrt(std::max(0.0,(aa-bb)*(aa-bb)+4.0*ab*ab));
+ const double sMax=std::sqrt(std::max(0.0,(trace+disc)*0.5));
+ const double sMin=std::sqrt(std::max(0.0,(trace-disc)*0.5));
+ if(!std::isfinite(sMin)||!std::isfinite(sMax)||sMin<0.85||sMax>1.15||
+    bestM[0]*bestM[4]-bestM[1]*bestM[3]<=0.0)
+  return e->NewDoubleArray(0);
+ // Inliers must span a meaningful part of both image axes. Clustered matches
+ // cannot constrain a full-frame transform reliably.
+ if((maxX-minX)<a.w*0.15 || (maxY-minY)<a.h*0.15)
+  return e->NewDoubleArray(0);
+ std::sort(residuals.begin(),residuals.end());
+ const double p95=residuals[std::min(residuals.size()-1,(residuals.size()*95)/100)];
+ if(!std::isfinite(p95)||p95>tol)
+  return e->NewDoubleArray(0);
+ jdouble out[9]={bestM[0],bestM[1],bestM[2],bestM[3],bestM[4],bestM[5],
+                 (double)verified.size(),(double)pairs.size(),p95};
+ auto r=e->NewDoubleArray(9);if(r)e->SetDoubleArrayRegion(r,0,9,out);return r;
 }
