@@ -4,7 +4,8 @@ import android.graphics.Bitmap
 import java.io.BufferedInputStream
 import java.io.File
 import java.io.FileInputStream
-import kotlin.math.asinh
+import kotlin.math.ln
+import kotlin.math.sqrt
 import kotlin.math.ceil
 import kotlin.math.max
 import kotlin.math.pow
@@ -110,6 +111,7 @@ object Ppm16PreviewLoader {
             // Asinh is a standard astronomical display stretch: it lifts faint
             // nebulosity while compressing bright stars more gently than gamma.
             val stretchStrength = 10.0
+            fun asinh(value: Double): Double = ln(value + sqrt(value * value + 1.0))
             val denominator = asinh(stretchStrength)
             fun display(value: Int): Int {
                 val normalized = ((value - black) / range).coerceIn(0.0, 1.0)
