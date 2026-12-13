@@ -4,6 +4,7 @@ package org.starforge.android
 import android.app.Activity
 import android.app.AlertDialog
 import android.graphics.Color
+import android.net.Uri
 import android.graphics.drawable.ColorDrawable
 import android.view.Gravity
 import android.view.View
@@ -20,7 +21,7 @@ object Stack16PreviewDialog {
 
     private val executor = Executors.newSingleThreadExecutor()
 
-    fun show(activity: Activity, imageFile: File) {
+    fun show(activity: Activity, imageFile: File, outputTreeUri: Uri? = null) {
         if (!imageFile.exists()) return
 
         val container = LinearLayout(activity).apply {
@@ -106,7 +107,8 @@ object Stack16PreviewDialog {
                 executor.execute {
                     val result = Tiff16Exporter.saveToGallery(
                         activity,
-                        imageFile
+                        imageFile,
+                        outputTreeUri
                     )
 
                     activity.runOnUiThread {
