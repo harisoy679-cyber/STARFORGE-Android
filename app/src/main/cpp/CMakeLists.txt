@@ -110,6 +110,8 @@ add_library(starforge_native SHARED
     astro_postprocessing16.cpp
 )
 
+target_include_directories(starforge_native PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../../../../rust/include")
+
 target_compile_features(starforge_native PRIVATE cxx_std_23)
 
 # Keep native image-processing kernels optimized even in the debug APK.
