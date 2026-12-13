@@ -5,6 +5,8 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.os.Build
 import android.provider.MediaStore
+import android.provider.DocumentsContract
+import android.net.Uri
 import java.io.File
 import java.io.IOException
 
@@ -16,7 +18,8 @@ object ImageExportManager {
         context: Context,
         ppmFile: File,
         is16Bit: Boolean,
-        maxDimension: Int = 2560
+        maxDimension: Int = 2560,
+        outputTreeUri: Uri? = null
     ): Result<String> {
         var bitmap: Bitmap? = null
         return try {
@@ -26,11 +29,49 @@ object ImageExportManager {
             bitmap = if (is16Bit) Ppm16PreviewLoader.load(ppmFile, maxDimension)
                 else PpmPreviewLoader.load(ppmFile, maxDimension)
             val image = bitmap ?: throw IOException("Data gambar hasil stacking tidak dapat dibaca")
-            Result.success(saveToGallery(context, image, Format.JPEG).getOrThrow())
+            Result.success(
+                if (outputTreeUri == null) saveToGallery(context, image, Format.JPEG).getOrThrow()
+                else saveToTree(context, image, Format.JPEG, outputTreeUri).getOrThrow()
+            )
         } catch (error: Exception) {
             Result.failure(error)
         } finally {
             bitmap?.recycle()
+        }
+    }
+
+    private fun saveToTree(
+        context: Context,
+        bitmap: Bitmap,
+        format: Format,
+        treeUri: Uri
+    ): Result<String> {
+        return try {
+            val isPng = format == Format.PNG
+            val extension = if (isPng) "png" else "jpg"
+            val mimeType = if (isPng) "image/png" else "image/jpeg"
+            val fileName = "STARFORGE_${System.currentTimeMillis()}.$extension"
+            val parentId = DocumentsContract.getTreeDocumentId(treeUri)
+            val parentUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, parentId)
+            val resolver = context.contentResolver
+            val uri = DocumentsContract.createDocument(resolver, parentUri, mimeType, fileName)
+                ?: throw IOException("Tidak dapat membuat gambar di folder pilihan")
+            try {
+                resolver.openOutputStream(uri, "w")?.use { output ->
+                    val ok = bitmap.compress(
+                        if (isPng) Bitmap.CompressFormat.PNG else Bitmap.CompressFormat.JPEG,
+                        96, output
+                    )
+                    if (!ok) throw IOException("Kompresi gambar gagal")
+                    output.flush()
+                } ?: throw IOException("Tidak dapat membuka file gambar tujuan")
+                Result.success(fileName)
+            } catch (error: Exception) {
+                resolver.delete(uri, null, null)
+                throw error
+            }
+        } catch (error: Exception) {
+            Result.failure(error)
         }
     }
 
