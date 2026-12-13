@@ -61,5 +61,25 @@ int main() {
  assert(!starforge::medianFromHistogram16(hist,0,flatMedian));
  hist[10]=1;
  assert(!starforge::medianFromHistogram16(hist,2,flatMedian));
+
+ // Masked integration must ignore invalid warp borders, not average them as black.
+ std::vector<std::vector<std::uint16_t>> maskedFrames={
+   {1000,2000,3000, 4000,5000,6000},
+   {3000,4000,5000, 6000,7000,8000},
+   {50000,50000,50000, 8000,9000,10000}
+ };
+ std::vector<std::uint8_t> m0={255,0},m1={255,255},m2={0,255};
+ std::vector<const std::uint16_t*> mp; for(const auto& f:maskedFrames)mp.push_back(f.data());
+ std::vector<const std::uint8_t*> masks={m0.data(),m1.data(),m2.data()};
+ std::uint16_t maskedOut[6]{};
+ assert(starforge::stackRgbFrames16Masked(mp,masks,2,0,maskedOut));
+ assert(maskedOut[0]==2000 && maskedOut[1]==3000 && maskedOut[2]==4000);
+ assert(maskedOut[3]==7000 && maskedOut[4]==8000 && maskedOut[5]==9000);
+ assert(starforge::stackRgbFrames16Masked(mp,masks,2,1,maskedOut));
+ assert(maskedOut[0]==2000 && maskedOut[3]==7000);
+ assert(!starforge::stackRgbFrames16Masked(mp,masks,2,5,maskedOut));
+ assert(!starforge::stackRgbFrames16Masked(mp,masks,2,0,nullptr));
+ std::vector<const std::uint8_t*> shortMasks={m0.data()};
+ assert(!starforge::stackRgbFrames16Masked(mp,shortMasks,2,0,maskedOut));
  std::cout<<"PASS: Average, Median, MAD Sigma Clipping, Kappa-Sigma and Median Kappa-Sigma Clipping, outlier rejection, even median, flat normalization histogram, full-range stress and invalid-input checks\n";
 }
