@@ -184,7 +184,11 @@ Java_org_starforge_android_NativeBridge_stackRgbPpm16Files(
             env->ReleaseStringUTFChars(pathObject, pathChars);
             env->DeleteLocalRef(pathObject);
 
-            if (!openPpm16(path, images[static_cast<std::size_t>(i)])) {
+            // Open only one frame at a time while validating headers.
+            // Keeping every input descriptor open causes EMFILE on Android
+            // when users stack hundreds or thousands of images.
+            auto& metadata = images[static_cast<std::size_t>(i)];
+            if (!openPpm16(path, metadata)) {
                 return makeResult16(
                     env,
                     "ERROR|Cannot open PPM16 frame " +
@@ -193,13 +197,15 @@ Java_org_starforge_android_NativeBridge_stackRgbPpm16Files(
             }
 
             if (i > 0 &&
-                (images[i].width != images[0].width ||
-                 images[i].height != images[0].height)) {
+                (metadata.width != images[0].width ||
+                 metadata.height != images[0].height)) {
+                metadata.file.close();
                 return makeResult16(
                     env,
                     "ERROR|PPM16 frame dimensions do not match"
                 );
             }
+            metadata.file.close();
         }
 
         const std::size_t width = images[0].width;
