@@ -30,53 +30,62 @@ struct Ppm16 {
     data_offset: u64,
 }
 
-fn token<R: Read + Seek>(r: &mut R) -> Result<String, StreamError> {
+fn token<R: Read + Seek>(r: &mut R) -> Result<(String, u8), StreamError> {
     let mut bytes = Vec::new();
-    let mut b = [0u8; 1];
+    let mut byte = [0u8; 1];
     loop {
-        if r.read(&mut b).map_err(|_| StreamError::InvalidHeader)? == 0 {
+        if r.read(&mut byte).map_err(|_| StreamError::InvalidHeader)? == 0 {
             return Err(StreamError::InvalidHeader);
         }
-        if b[0] == b'#' {
+        if byte[0] == b'#' {
             loop {
-                if r.read(&mut b).map_err(|_| StreamError::InvalidHeader)? == 0 || b[0] == b'\n' { break; }
+                if r.read(&mut byte).map_err(|_| StreamError::InvalidHeader)? == 0 || byte[0] == b'\n' { break; }
             }
-        } else if b[0].is_ascii_whitespace() {
+        } else if byte[0].is_ascii_whitespace() {
             continue;
         } else {
-            bytes.push(b[0]);
+            bytes.push(byte[0]);
             break;
         }
     }
+    let delimiter;
     loop {
-        if r.read(&mut b).map_err(|_| StreamError::InvalidHeader)? == 0 { break; }
-        if b[0].is_ascii_whitespace() {
-            if b[0] == b'\r' {
-                let after_cr = r.stream_position().map_err(|_| StreamError::InvalidHeader)?;
-                if r.read(&mut b).map_err(|_| StreamError::InvalidHeader)? != 0 && b[0] != b'\n' {
-                    r.seek(SeekFrom::Start(after_cr)).map_err(|_| StreamError::InvalidHeader)?;
-                }
-            }
+        if r.read(&mut byte).map_err(|_| StreamError::InvalidHeader)? == 0 {
+            return Err(StreamError::InvalidHeader);
+        }
+        if byte[0].is_ascii_whitespace() {
+            delimiter = byte[0];
             break;
         }
-        if b[0] == b'#' {
+        if byte[0] == b'#' {
             loop {
-                if r.read(&mut b).map_err(|_| StreamError::InvalidHeader)? == 0 || b[0] == b'\n' { break; }
+                if r.read(&mut byte).map_err(|_| StreamError::InvalidHeader)? == 0 || byte[0] == b'\n' { break; }
             }
+            delimiter = b'\n';
             break;
         }
-        bytes.push(b[0]);
+        bytes.push(byte[0]);
         if bytes.len() > 32 { return Err(StreamError::InvalidHeader); }
     }
-    String::from_utf8(bytes).map_err(|_| StreamError::InvalidHeader)
+    Ok((String::from_utf8(bytes).map_err(|_| StreamError::InvalidHeader)?, delimiter))
 }
 
 fn inspect(path: &Path) -> Result<Ppm16, StreamError> {
     let mut f = File::open(path).map_err(|_| StreamError::OpenInput)?;
-    if token(&mut f)? != "P6" { return Err(StreamError::InvalidHeader); }
-    let w: usize = token(&mut f)?.parse().map_err(|_| StreamError::InvalidHeader)?;
-    let h: usize = token(&mut f)?.parse().map_err(|_| StreamError::InvalidHeader)?;
-    if token(&mut f)? != "65535" || w == 0 || h == 0 { return Err(StreamError::InvalidHeader); }
+    if token(&mut f)?.0 != "P6" { return Err(StreamError::InvalidHeader); }
+    let w: usize = token(&mut f)?.0.parse().map_err(|_| StreamError::InvalidHeader)?;
+    let h: usize = token(&mut f)?.0.parse().map_err(|_| StreamError::InvalidHeader)?;
+    let (max_value, delimiter) = token(&mut f)?;
+    if max_value != "65535" || w == 0 || h == 0 { return Err(StreamError::InvalidHeader); }
+    // PPM permits CRLF line endings. Consume the LF paired with a CR only
+    // after maxval; for all earlier tokens the next token skips whitespace.
+    if delimiter == b'\\r' {
+        let after_cr = f.stream_position().map_err(|_| StreamError::InvalidHeader)?;
+        let mut next = [0u8; 1];
+        if f.read(&mut next).map_err(|_| StreamError::InvalidHeader)? != 0 && next[0] != b'\\n' {
+            f.seek(SeekFrom::Start(after_cr)).map_err(|_| StreamError::InvalidHeader)?;
+        }
+    }
     let offset = f.stream_position().map_err(|_| StreamError::InvalidHeader)?;
     w.checked_mul(h).and_then(|p| p.checked_mul(6)).ok_or(StreamError::Overflow)?;
     Ok(Ppm16 { path: path.to_path_buf(), width: w, height: h, data_offset: offset })
