@@ -28,3 +28,15 @@ Layer contract:
 
 Do not remove C++ sources or change production call sites merely because the Rust
 crate compiles on a desktop host.
+
+
+## Stage 2 — Android NDK integration
+
+CI cross-compiles the Rust core as a static archive for `aarch64-linux-android`
+and `armv7-linux-androideabi`, then links the matching archive into
+`libstarforge_native.so`. Kotlin continues to own the UI and calls native code
+through the existing JNI bridge. `NativeBridge.rustCoreSelfTest()` exercises the
+linked Rust compositor with a small RGB32F sample.
+
+This stage proves Android ABI compilation and native linking in CI; it does not
+claim measured device performance or replace production stacking paths.
