@@ -26,7 +26,7 @@ object ImageExportManager {
             bitmap = if (is16Bit) Ppm16PreviewLoader.load(ppmFile, maxDimension)
                 else PpmPreviewLoader.load(ppmFile, maxDimension)
             val image = bitmap ?: throw IOException("Data gambar hasil stacking tidak dapat dibaca")
-            saveToGallery(context, image, Format.JPEG).getOrThrow()
+            Result.success(saveToGallery(context, image, Format.JPEG).getOrThrow())
         } catch (error: Exception) {
             Result.failure(error)
         } finally {
