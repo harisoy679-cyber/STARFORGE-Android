@@ -8,14 +8,14 @@ import java.io.File
 object Starforge16StackingWorkflow {
     private const val REGISTRATION_TOLERANCE_PX = 1.0
     private const val MIN_RELATIVE_QUALITY = 0.6
-    private fun convert(context: Context, uri: Uri): Result<File> {
+    private fun convert(context: Context, uri: Uri, inUse: Collection<File> = emptyList()): Result<File> {
         val name = try {
             context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
                 if (it.moveToFirst()) it.getString(0).orEmpty() else ""
             }.orEmpty()
         } catch (_: Exception) { uri.lastPathSegment.orEmpty() }
         return when {
-            name.endsWith(".dng", true) -> Raw16DemosaicManager.convert(context, uri)
+            name.endsWith(".dng", true) -> Raw16DemosaicManager.convert(context, uri, inUse)
             name.endsWith(".fits", true) || name.endsWith(".fit", true) ||
                 name.endsWith(".fts", true) -> Fits16Converter.convert(context, uri)
             else -> StandardImage16Converter.convert(context, uri)
@@ -188,13 +188,16 @@ object Starforge16StackingWorkflow {
         // FLAT-only calibration is supported by the native engine: when no BIAS
         // is supplied, the flat's own pedestal is retained. BIAS remains optional.
         val temporary = mutableListOf<File>()
+        // Includes persistent decoded DNG cache files as well as this run's temporary frames.
+        // The RAW cache trimmer must never evict a frame already collected for this stack.
+        val activeConvertedFiles = linkedSetOf<File>()
         var failureMessage = ""
         fun convertAll(items: List<Uri>, label: String): List<File>? {
             val result = mutableListOf<File>()
             for ((index, uri) in items.withIndex()) {
                 checkCancelled()
                 onProgress("Membaca " + label + " " + (index + 1) + "/" + items.size)
-                val converted = convert(context, uri)
+                val converted = convert(context, uri, activeConvertedFiles)
                 if (converted.isFailure) {
                     failureMessage = "Gagal membaca " + label + " " + (index + 1) + ": " +
                         (converted.exceptionOrNull()?.message ?: "format tidak didukung")
@@ -207,12 +210,32 @@ object Starforge16StackingWorkflow {
                     return null
                 }
                 val canonical = file.canonicalFile
+                if (label == "LIGHT" && index == 0) {
+                    // PPM16 is approximately six bytes per pixel. Peak workspace includes
+                    // all converted inputs, aligned LIGHT frames, one integration output,
+                    // and up to three calibration masters, plus safety headroom.
+                    val frameBytes = canonical.length().toDouble()
+                    val totalInputs = lightFrames.size.toLong() + darkFrames.size +
+                        flatFrames.size + biasFrames.size
+                    val masterCount = listOf(darkFrames, flatFrames, biasFrames).count { it.size > 1 }
+                    val estimatedPeak = frameBytes * (totalInputs + lightFrames.size + 1L + masterCount) * 1.15
+                    val available = context.cacheDir.usableSpace.toDouble()
+                    if (estimatedPeak > available) {
+                        failureMessage = "Ruang penyimpanan tidak cukup untuk stacking aman. " +
+                            "Perkiraan kebutuhan sementara " + (estimatedPeak / (1024.0 * 1024.0 * 1024.0)).let { "%.2f GB".format(java.util.Locale.US, it) } +
+                            ", tersedia " + (available / (1024.0 * 1024.0 * 1024.0)).let { "%.2f GB".format(java.util.Locale.US, it) } +
+                            ". Kurangi jumlah frame atau kosongkan penyimpanan terlebih dahulu."
+                        canonical.takeIf { it.name.startsWith("starforge_rgb16_") }?.delete()
+                        return null
+                    }
+                }
                 if (result.any { it.canonicalFile == canonical }) {
                     failureMessage = "Dua frame " + label + " menunjuk file sementara yang sama: " +
                         canonical.absolutePath
                     return null
                 }
                 result.add(canonical)
+                activeConvertedFiles.add(canonical)
                 // Decoded DNG cache files persist across sessions; ordinary
                 // conversion intermediates remain session-scoped.
                 if (!canonical.name.startsWith("starforge_raw16_cache_")) {
