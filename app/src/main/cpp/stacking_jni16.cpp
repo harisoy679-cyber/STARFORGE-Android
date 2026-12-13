@@ -230,18 +230,18 @@ Java_org_starforge_android_NativeBridge_stackRgbPpm16Files(
         constexpr std::size_t scratchBudgetBytes = 64U * 1024U * 1024U;
         constexpr std::size_t maxBandRows = 256;
         const std::size_t frameTotal = static_cast<std::size_t>(frameCount);
-        if (rowBytes > std::numeric_limits<std::size_t>::max() / 4U / frameTotal) {
+        if (rowBytes > std::numeric_limits<std::size_t>::max() / 8U) {
             return makeResult16(env, "ERROR|Image band memory estimate overflow");
         }
-        const std::size_t bytesPerBandRow = rowBytes * 4U * frameTotal;
-        const std::size_t budgetRows = scratchBudgetBytes / bytesPerBandRow;
-        if (budgetRows == 0) {
-            return makeResult16(env, "ERROR|Frame count and image width exceed the safe 64 MiB stacking buffer. Use smaller tiles or split the session.");
+        const std::size_t averageRows = std::max<std::size_t>(1U,
+            std::min(maxBandRows, scratchBudgetBytes / (rowBytes * 6U)));
+        if (frameTotal > std::numeric_limits<std::size_t>::max() / 12U) {
+            return makeResult16(env, "ERROR|Frame count memory estimate overflow");
         }
-        const std::size_t bandRows = std::min(budgetRows, maxBandRows);
-        if (rowBytes > std::numeric_limits<std::size_t>::max() / bandRows) {
-            return makeResult16(env, "ERROR|Image band too large");
-        }
+        const std::size_t robustBytesPerPixel = frameTotal * 12U;
+        const std::size_t robustTilePixels = std::max<std::size_t>(
+            1U, scratchBudgetBytes / robustBytesPerPixel);
+        const std::size_t bandRows = averageRows;
         const std::size_t bandBytes = rowBytes * bandRows;
         const std::size_t bandSamples = samplesPerRow * bandRows;
 
@@ -304,113 +304,66 @@ Java_org_starforge_android_NativeBridge_stackRgbPpm16Files(
                                 std::to_string(height) + "|" + outputFile);
         }
 
-        // Close the validation streams before integration. Reopen only the
-        // current source frame while filling a band; thousands of frames must
-        // not consume thousands of simultaneously open file descriptors.
+        // Bounded 2D tiles keep robust-mode scratch memory under 64 MiB,
+        // including cases where a single full-width row is too large.
         for (auto& image : images) image.file.close();
-
-        std::vector<std::vector<unsigned char>> byteBuffers(
-            static_cast<std::size_t>(frameCount),
-            std::vector<unsigned char>(bandBytes)
-        );
-        std::vector<std::vector<std::uint16_t>> bandBuffers(
-            static_cast<std::size_t>(frameCount),
-            std::vector<std::uint16_t>(bandSamples)
-        );
-        std::vector<const std::uint16_t*> bandPointers(
-            static_cast<std::size_t>(frameCount)
-        );
-        std::vector<std::uint16_t> outputBand(bandSamples);
-        std::vector<unsigned char> outputBytes(bandBytes);
-
-        std::ofstream output(outputFile, std::ios::binary | std::ios::trunc);
-        if (!output.is_open()) {
-            return makeResult16(env, "ERROR|Cannot create output file");
+        std::vector<std::vector<unsigned char>> byteBuffers(frameTotal);
+        std::vector<std::vector<std::uint16_t>> bandBuffers(frameTotal);
+        std::vector<const std::uint16_t*> bandPointers(frameTotal);
+        const std::size_t tileWidth = std::min(width, robustTilePixels);
+        const std::size_t tileHeight = std::max<std::size_t>(
+            1U, std::min(height, robustTilePixels / tileWidth));
+        const std::size_t tileCapacity = tileWidth * tileHeight;
+        const std::size_t tileSamplesCapacity = tileCapacity * 3U;
+        const std::size_t tileBytesCapacity = tileSamplesCapacity * 2U;
+        for (std::size_t i=0;i<frameTotal;++i) {
+            byteBuffers[i].resize(tileBytesCapacity);
+            bandBuffers[i].resize(tileSamplesCapacity);
         }
-        output << "P6\n" << width << " " << height << "\n65535\n";
-        if (!output) {
-            output.close();
-            std::remove(outputFile.c_str());
-            return makeResult16(env, "ERROR|Cannot write output header");
-        }
+        std::vector<std::uint16_t> outputBand(tileSamplesCapacity);
+        std::vector<unsigned char> outputBytes(tileBytesCapacity);
+        std::ofstream output(outputFile,std::ios::binary|std::ios::trunc);
+        if(!output.is_open()) return makeResult16(env,"ERROR|Cannot create output file");
+        output<<"P6\n"<<width<<" "<<height<<"\n65535\n";
+        if(!output){output.close();std::remove(outputFile.c_str());return makeResult16(env,"ERROR|Cannot write output header");}
+        const std::streampos pixelOffset=output.tellp();
+        if(pixelOffset<0){output.close();std::remove(outputFile.c_str());return makeResult16(env,"ERROR|Cannot determine output offset");}
 
-        for (std::size_t y = 0; y < height; y += bandRows) {
-            const std::size_t rowsThisBand = std::min(bandRows, height - y);
-            const std::size_t bytesThisBand = rowBytes * rowsThisBand;
-            const std::size_t samplesThisBand = samplesPerRow * rowsThisBand;
-
-            for (jsize i = 0; i < frameCount; ++i) {
-                const std::size_t index = static_cast<std::size_t>(i);
-                auto& bytes = byteBuffers[index];
-                auto& samples = bandBuffers[index];
-                std::ifstream input(inputFiles[index], std::ios::binary);
-                if (!input.is_open()) {
-                    output.close();
-                    std::remove(outputFile.c_str());
-                    return makeResult16(env, "ERROR|Cannot reopen frame " + std::to_string(i + 1));
+        for(std::size_t y=0;y<height;y+=tileHeight) {
+            const std::size_t rows=std::min(tileHeight,height-y);
+            for(std::size_t x=0;x<width;x+=tileWidth) {
+                const std::size_t cols=std::min(tileWidth,width-x);
+                const std::size_t pixels=cols*rows, samplesCount=pixels*3U;
+                const std::size_t tileBytes=samplesCount*2U;
+                for(std::size_t frame=0;frame<frameTotal;++frame) {
+                    auto& bytes=byteBuffers[frame]; auto& samples=bandBuffers[frame];
+                    std::ifstream input(inputFiles[frame],std::ios::binary);
+                    if(!input.is_open()){output.close();std::remove(outputFile.c_str());return makeResult16(env,"ERROR|Cannot reopen frame "+std::to_string(frame+1));}
+                    bool ok=true;
+                    const std::size_t rowTileBytes=cols*6U;
+                    for(std::size_t row=0;row<rows;++row) {
+                        const std::size_t offset=(y+row)*rowBytes+x*6U;
+                        input.seekg(images[frame].dataOffset+static_cast<std::streamoff>(offset));
+                        if(!input.read(reinterpret_cast<char*>(bytes.data()+row*rowTileBytes),static_cast<std::streamsize>(rowTileBytes))){ok=false;break;}
+                    }
+                    if(!ok){output.close();std::remove(outputFile.c_str());return makeResult16(env,"ERROR|Incomplete PPM16 data in frame "+std::to_string(frame+1));}
+                    for(std::size_t k=0;k<samplesCount;++k){const std::size_t q=k*2U;samples[k]=static_cast<std::uint16_t>((static_cast<unsigned>(bytes[q])<<8)|bytes[q+1]);}
+                    bandPointers[frame]=samples.data();
                 }
-                input.seekg(images[index].dataOffset + static_cast<std::streamoff>(y * rowBytes));
-                input.read(reinterpret_cast<char*>(bytes.data()),
-                           static_cast<std::streamsize>(bytesThisBand));
-                if (input.gcount() != static_cast<std::streamsize>(bytesThisBand)) {
-                    output.close();
-                    std::remove(outputFile.c_str());
-                    return makeResult16(
-                        env,
-                        "ERROR|Incomplete PPM16 data in frame " +
-                        std::to_string(i + 1)
-                    );
+                if(!starforge::stackRgbFrames16(bandPointers,pixels,method,outputBand.data())){output.close();std::remove(outputFile.c_str());return makeResult16(env,"ERROR|16-bit tiled stacking failed");}
+                for(std::size_t k=0;k<samplesCount;++k){const auto v=outputBand[k];outputBytes[k*2U]=static_cast<unsigned char>(v>>8);outputBytes[k*2U+1U]=static_cast<unsigned char>(v&255U);}
+                const std::size_t rowTileBytes=cols*6U;
+                for(std::size_t row=0;row<rows;++row) {
+                    const std::size_t offset=(y+row)*rowBytes+x*6U;
+                    output.seekp(pixelOffset+static_cast<std::streamoff>(offset));
+                    output.write(reinterpret_cast<const char*>(outputBytes.data()+row*rowTileBytes),static_cast<std::streamsize>(rowTileBytes));
+                    if(!output){output.close();std::remove(outputFile.c_str());return makeResult16(env,"ERROR|Failed writing PPM16 tile");}
                 }
-
-                for (std::size_t sample = 0; sample < samplesThisBand; ++sample) {
-                    const std::size_t offset = sample * 2;
-                    samples[sample] = static_cast<std::uint16_t>(
-                        (static_cast<unsigned int>(bytes[offset]) << 8) |
-                        static_cast<unsigned int>(bytes[offset + 1])
-                    );
-                }
-                bandPointers[index] = samples.data();
-            }
-
-            if (!starforge::stackRgbFrames16(
-                    bandPointers,
-                    width * rowsThisBand,
-                    method,
-                    outputBand.data())) {
-                output.close();
-                std::remove(outputFile.c_str());
-                return makeResult16(env, "ERROR|16-bit stacking failed");
-            }
-
-            for (std::size_t sample = 0; sample < samplesThisBand; ++sample) {
-                const std::uint16_t value = outputBand[sample];
-                outputBytes[sample * 2] = static_cast<unsigned char>(value >> 8);
-                outputBytes[sample * 2 + 1] = static_cast<unsigned char>(value & 0xFF);
-            }
-            output.write(
-                reinterpret_cast<const char*>(outputBytes.data()),
-                static_cast<std::streamsize>(bytesThisBand)
-            );
-            if (!output) {
-                output.close();
-                std::remove(outputFile.c_str());
-                return makeResult16(env, "ERROR|Failed writing PPM16 band");
             }
         }
-
         output.close();
-
-        if (!output) {
-            std::remove(outputFile.c_str());
-            return makeResult16(env, "ERROR|Failed closing PPM16 output");
-        }
-
-        return makeResult16(
-            env,
-            "OK|" + std::to_string(width) +
-            "|" + std::to_string(height) +
-            "|" + outputFile
-        );
+        if(!output){std::remove(outputFile.c_str());return makeResult16(env,"ERROR|Failed closing PPM16 output");}
+        return makeResult16(env,"OK|"+std::to_string(width)+"|"+std::to_string(height)+"|"+outputFile);
 
     } catch (...) {
         std::remove(outputFile.c_str());
