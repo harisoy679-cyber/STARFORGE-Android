@@ -50,6 +50,8 @@ class MainActivity : Activity() {
     private val outputFolderUri: Uri? get() = outputPrefs.getString("tree_uri", null)?.let { Uri.parse(it) }
     private val requestOutputFolder = 7402
     private val requestGraXpertModel = 7403
+    private val requestGraXpertImage = 7404
+    private lateinit var graXpertImageStatus: TextView
     private lateinit var graXpertModelStatus: TextView
     private val sessionPrefs by lazy { getSharedPreferences("starforge_session", MODE_PRIVATE) }
     private var currentPageIndex = 0
@@ -144,20 +146,17 @@ class MainActivity : Activity() {
             setBackgroundColor(bg)
         }
 
-        // Restrained header: no large decorative artwork or glowing effects.
         val header = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(18), dp(12), dp(18), dp(10))
+            gravity = Gravity.CENTER
+            setPadding(dp(16), dp(8), dp(16), dp(8))
+            setBackgroundColor(Color.rgb(9, 11, 20))
         }
-        val brand = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        brand.addView(label("STARFORGE", 20f, white, true))
-        brand.addView(label("ASTROPHOTOGRAPHY STACKING", 9f, muted, false), margin(0, 2, 0, 0))
-        header.addView(brand, LinearLayout.LayoutParams(0, -2, 1f))
-        header.addView(label("16-BIT", 10f, accent, true).apply {
-            setPadding(dp(10), dp(6), dp(10), dp(6))
-            background = rounded(Color.rgb(35, 38, 46), 8)
-        })
+        val brand = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
+        val logo = ImageView(this).apply { setImageResource(R.drawable.starforge_logo); scaleType = ImageView.ScaleType.FIT_CENTER }
+        brand.addView(logo, LinearLayout.LayoutParams(dp(34), dp(34)).apply { marginEnd = dp(8) })
+        brand.addView(label("STARFORGE", 19f, white, true))
+        header.addView(brand)
         root.addView(header)
 
         val pages = LinearLayout(this).apply {
@@ -299,9 +298,30 @@ class MainActivity : Activity() {
             tile.addView(label("›", 24f, accent, false))
             return tile
         }
+        val featureRow1 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val featureRow2 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        fun featureTile(icon: String, title: String, subtitle: String, index: Int, tint: Int): LinearLayout {
+            val tile = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER
+                setPadding(dp(10), dp(13), dp(10), dp(13))
+                background = rounded(tint, 15)
+                isClickable = true
+                isFocusable = true
+                setOnClickListener { navigateTo(index) }
+            }
+            tile.addView(label(icon, 25f, Color.rgb(151, 157, 255), true))
+            tile.addView(label(title, 13f, white, true), margin(0, 5, 0, 0))
+            tile.addView(label(subtitle, 9f, muted, false), margin(0, 3, 0, 0))
+            return tile
+        }
+        featureRow1.addView(featureTile("▤", "Stacking", "Combine your photos", 2, Color.rgb(23, 39, 65)), LinearLayout.LayoutParams(0, dp(112), 1f).apply { marginEnd = dp(7) })
+        featureRow1.addView(featureTile("✦", "Processing", "Enhance your image", 5, Color.rgb(43, 29, 67)), LinearLayout.LayoutParams(0, dp(112), 1f).apply { marginStart = dp(7) })
+        featureRow2.addView(featureTile("◉", "Live Stack", "Progressive integration", 3, Color.rgb(23, 54, 48)), LinearLayout.LayoutParams(0, dp(112), 1f).apply { marginEnd = dp(7) })
+        featureRow2.addView(featureTile("⚙", "Settings", "Configure workspace", 4, Color.rgb(59, 39, 29)), LinearLayout.LayoutParams(0, dp(112), 1f).apply { marginStart = dp(7) })
+        home.addView(featureRow1, margin(0, 0, 0, 10))
+        home.addView(featureRow2, margin(0, 0, 0, 18))
         home.addView(destinationCard("▦", "Frame Library", "Organize light and calibration frames", 1), margin(0, 0, 0, 9))
-        home.addView(destinationCard("✧", "Processing Studio", "Alignment, calibration and stack method", 2), margin(0, 0, 0, 9))
-        home.addView(destinationCard("◉", "Live Stacking", "Watch the integration build progressively", 3), margin(0, 0, 0, 18))
 
         home.addView(sectionTitle("ENGINE OVERVIEW"))
         val statusCard = card()
@@ -489,12 +509,27 @@ class MainActivity : Activity() {
 
         // Dedicated GraXpert background-extraction workspace.
         val backgroundPage = page()
-        backgroundPage.addView(pageHeading("Background Extraction", "AI-powered sky background modelling"))
+        backgroundPage.addView(pageHeading("Photo Editor", "GraXpert AI · Background Extraction"))
         val bgIntro = card()
         bgIntro.addView(label("GRAXPERT AI MODEL", 10f, accent, true))
         bgIntro.addView(label("Import the official GraXpert background-extraction ONNX model. It is stored privately on this device and is not bundled into the APK.", 11f, muted, false), margin(0, 6, 0, 0))
         bgIntro.addView(label("ON-DEVICE · PRIVATE MODEL · NO CLOUD UPLOAD", 9f, accent, true), margin(0, 10, 0, 0))
         backgroundPage.addView(bgIntro, margin(0, 0, 0, 12))
+        val imageCard = card()
+        imageCard.addView(label("IMAGE TO EDIT", 10f, accent, true))
+        graXpertImageStatus = label("No image selected", 12f, white, false)
+        imageCard.addView(graXpertImageStatus, margin(0, 7, 0, 0))
+        imageCard.addView(actionButton("SELECT IMAGE", Color.rgb(45, 48, 57)).apply {
+            setOnClickListener {
+                val pick = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                    addCategory(Intent.CATEGORY_OPENABLE)
+                    type = "image/*"
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
+                }
+                startActivityForResult(pick, requestGraXpertImage)
+            }
+        }, margin(0, 10, 0, 0))
+        backgroundPage.addView(imageCard, margin(0, 0, 0, 12))
         val modelCard = card()
         modelCard.addView(label("MODEL STATUS", 10f, accent, true))
         graXpertModelStatus = label(GraXpertModelManager.status(this), 12f, white, false)
@@ -528,6 +563,21 @@ class MainActivity : Activity() {
         val bgEngine = card()
         bgEngine.addView(label("BACKGROUND EXTRACTION ENGINE", 10f, accent, true))
         bgEngine.addView(label("Model import and ONNX graph validation are implemented first. Full-resolution 16-bit inference and subtraction will be enabled only after numerical-parity and memory tests pass.", 11f, muted, false), margin(0, 6, 0, 0))
+        val methodCard = card()
+        methodCard.addView(label("SELECT METHOD", 10f, accent, true))
+        val methodNames = listOf("GraXpert AI (Recommended)", "Polynomial", "RBF")
+        val methodSpinner = Spinner(this).apply {
+            adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_item, methodNames).also {
+                it.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
+            }
+        }
+        methodCard.addView(methodSpinner, margin(0, 7, 0, 0))
+        methodCard.addView(label("The selected method is a UI setting; extraction engines are not yet connected.", 10f, muted, false), margin(0, 6, 0, 0))
+        methodCard.addView(actionButton("RUN EXTRACTION", Color.rgb(76, 48, 210)).apply {
+            isEnabled = false
+            alpha = 0.55f
+        }, margin(0, 12, 0, 0))
+        backgroundPage.addView(methodCard, margin(0, 0, 0, 12))
         backgroundPage.addView(bgEngine)
 
         root.addView(pages, LinearLayout.LayoutParams(-1, 0, 1f))
@@ -537,7 +587,7 @@ class MainActivity : Activity() {
             setPadding(dp(8), dp(6), dp(8), dp(6))
             setBackgroundColor(Color.rgb(15, 17, 22))
         }
-        val navLabels = listOf("Home", "Frames", "Studio", "Live", "Settings", "Background")
+        val navLabels = listOf("Home", "Frames", "Stack", "Live", "Settings", "Edit")
         navLabels.forEachIndexed { index, name ->
             val item = TextView(this).apply {
                 text = name
@@ -1111,6 +1161,19 @@ class MainActivity : Activity() {
         data: Intent?
     ) {
         super.onActivityResult(requestCode, resultCode, data)
+
+        if (requestCode == requestGraXpertImage) {
+            if (resultCode != RESULT_OK || data?.data == null) return
+            try {
+                val uri = data.data!!
+                val flags = data.flags and Intent.FLAG_GRANT_READ_URI_PERMISSION
+                if (flags != 0) contentResolver.takePersistableUriPermission(uri, flags)
+                graXpertImageStatus.text = displayName(uri)
+            } catch (error: Exception) {
+                graXpertImageStatus.text = "Unable to open image: " + (error.message ?: "unknown error")
+            }
+            return
+        }
 
         if (requestCode == requestGraXpertModel) {
             if (resultCode != RESULT_OK || data?.data == null) return
