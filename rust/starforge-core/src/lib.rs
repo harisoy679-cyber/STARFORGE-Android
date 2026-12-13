@@ -110,7 +110,10 @@ mod tests {
         composite_layers(&base, &stars, 0.0, &mut output).unwrap();
         assert_eq!(output, base);
         composite_layers(&base, &stars, 0.5, &mut output).unwrap();
-        assert_eq!(output, [0.3, 0.1, 0.35]);
+        let expected = [0.3_f32, 0.1_f32, 0.35_f32];
+        for (actual, expected) in output.iter().zip(expected) {
+            assert!((actual - expected).abs() <= 1.0e-6, "expected {expected}, got {actual}");
+        }
     }
 
     #[test]
