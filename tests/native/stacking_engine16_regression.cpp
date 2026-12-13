@@ -51,6 +51,26 @@ int main() {
  std::vector<std::vector<std::uint16_t>> randomFrames(count,std::vector<std::uint16_t>(pixels*3)); p.clear();
  for(auto& f:randomFrames){for(auto& v:f)v=static_cast<std::uint16_t>(dist(rng));p.push_back(f.data());}
  std::vector<std::uint16_t> randomOut(pixels*3); assert(starforge::stackRgbFrames16(p,pixels,2,randomOut.data()));
+ // Stress the robust integrators with the same 100-frame count that
+ // exposed the Android failure. Large enough to exercise parallel pixel workers.
+ constexpr std::size_t stressPixels=32768, stressFrames=100;
+ std::vector<std::vector<std::uint16_t>> hundred(stressFrames,
+     std::vector<std::uint16_t>(stressPixels*3));
+ p.clear();
+ for(std::size_t f=0;f<stressFrames;++f) {
+   for(std::size_t i=0;i<stressPixels*3;++i) {
+     const std::uint16_t base=static_cast<std::uint16_t>(1200+(f%5));
+     hundred[f][i]=(f==stressFrames-1 && (i%3)==0)?50000:base;
+   }
+   p.push_back(hundred[f].data());
+ }
+ std::vector<std::uint16_t> hundredOut(stressPixels*3);
+ for(int mode=1;mode<=4;++mode) {
+   assert(starforge::stackRgbFrames16(p,stressPixels,mode,hundredOut.data()));
+   for(std::size_t i=0;i<hundredOut.size();++i) {
+     assert(hundredOut[i]>=1190 && hundredOut[i]<=1210);
+   }
+ }
  std::array<std::uint64_t,65536> hist{};
  double flatMedian=0.0;
  hist[10]=1; hist[20]=1; hist[30]=1;
