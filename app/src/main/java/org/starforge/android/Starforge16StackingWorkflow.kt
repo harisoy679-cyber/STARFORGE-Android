@@ -408,7 +408,7 @@ object Starforge16StackingWorkflow {
                 val scaleY = kotlin.math.hypot(fit[1], fit[4])
                 val determinant = fit[0] * fit[4] - fit[1] * fit[3]
                 val residualP95 = fit[8]
-                val valid = inliers >= 8 && ratio >= 0.35 && determinant > 0.0 &&
+                val valid = inliers >= 12 && ratio >= 0.12 && determinant > 0.0 &&
                     scaleX in 0.85..1.15 && scaleY in 0.85..1.15 &&
                     residualP95.isFinite() && residualP95 <= REGISTRATION_TOLERANCE_PX &&
                     fit.take(6).all { it.isFinite() }
