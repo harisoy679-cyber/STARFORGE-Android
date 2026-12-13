@@ -303,6 +303,8 @@ Java_org_starforge_android_NativeBridge_stackRgbPpm16Files(
                     output.close(); std::remove(outputFile.c_str());
                     return makeResult16(env, "ERROR|Failed writing streamed average band");
                 }
+                // This band has consumed the corresponding range from every input.
+                starforge::dropFileCaches(inputFiles);
             }
             output.close();
             starforge::dropFileCache(outputFile, true);
@@ -382,6 +384,8 @@ Java_org_starforge_android_NativeBridge_stackRgbPpm16Files(
                     if(!output){output.close();std::remove(outputFile.c_str());return makeResult16(env,"ERROR|Failed writing PPM16 tile");}
                 }
             }
+            // All horizontal tiles for this row band have now consumed the input.
+            starforge::dropFileCaches(inputFiles);
         }
         output.close();
         starforge::dropFileCache(outputFile, true);
