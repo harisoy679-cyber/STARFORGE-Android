@@ -90,14 +90,11 @@ class MainActivity : Activity() {
         if (android.os.Build.VERSION.SDK_INT >= 29) {
             window.isNavigationBarContrastEnforced = false
         }
-        restoreSession()
-        restoredInterruptedStack = sessionPrefs.getBoolean("stacking_active", false)
-        // A worker thread cannot survive Android killing the app process. Never
-        // pretend the old run is still active; restore the workspace and report it.
-        if (restoredInterruptedStack) {
-            sessionPrefs.edit().putBoolean("stacking_active", false).apply()
-        }
-        currentPageIndex = sessionPrefs.getInt("selected_page", 0).coerceIn(0, 5)
+        // A fresh app launch starts a new project. Do not resurrect imported frames,
+        // the previous page, or an interrupted stacking session from SharedPreferences.
+        clearProjectSession()
+        restoredInterruptedStack = false
+        currentPageIndex = 0
         buildWorkspace()
         updateEngineStatus()
         FrameType.values().forEach { updateFrameList(it) }
@@ -109,18 +106,15 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun restoreSession() {
+    private fun clearProjectSession() {
+        val editor = sessionPrefs.edit()
         FrameType.values().forEach { type ->
-            val saved = sessionPrefs.getStringSet("frames_" + type.name, emptySet()).orEmpty()
-            val target = frames[type] ?: return@forEach
-            target.clear()
-            saved.forEach { encoded ->
-                try {
-                    val uri = Uri.parse(encoded)
-                    if (uri != Uri.EMPTY) target.add(uri)
-                } catch (_: Exception) { }
-            }
+            frames[type]?.clear()
+            editor.remove("frames_" + type.name)
         }
+        editor.remove("selected_page")
+        editor.remove("stacking_active")
+        editor.apply()
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
