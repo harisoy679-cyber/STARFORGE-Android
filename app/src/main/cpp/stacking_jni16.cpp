@@ -238,7 +238,9 @@ Java_org_starforge_android_NativeBridge_stackRgbPpm16Files(
         if (frameTotal > std::numeric_limits<std::size_t>::max() / 12U) {
             return makeResult16(env, "ERROR|Frame count memory estimate overflow");
         }
-        const std::size_t robustBytesPerPixel = frameTotal * 12U;
+        // Only decoded uint16 samples are retained per frame (6 bytes/pixel).
+        // Encoded PPM bytes are streamed through one shared scratch buffer.
+        const std::size_t robustBytesPerPixel = frameTotal * 6U;
         const std::size_t robustTilePixels = std::max<std::size_t>(
             1U, (scratchBudgetBytes * 3U / 4U) / robustBytesPerPixel);
         const std::size_t bandRows = averageRows;
@@ -307,7 +309,6 @@ Java_org_starforge_android_NativeBridge_stackRgbPpm16Files(
         // Bounded 2D tiles keep robust-mode scratch memory under 64 MiB,
         // including cases where a single full-width row is too large.
         for (auto& image : images) image.file.close();
-        std::vector<std::vector<unsigned char>> byteBuffers(frameTotal);
         std::vector<std::vector<std::uint16_t>> bandBuffers(frameTotal);
         std::vector<const std::uint16_t*> bandPointers(frameTotal);
         const std::size_t tileWidth = std::min(width, robustTilePixels);
@@ -316,8 +317,10 @@ Java_org_starforge_android_NativeBridge_stackRgbPpm16Files(
         const std::size_t tileCapacity = tileWidth * tileHeight;
         const std::size_t tileSamplesCapacity = tileCapacity * 3U;
         const std::size_t tileBytesCapacity = tileSamplesCapacity * 2U;
+        // One encoded input buffer is reused for every frame, rather than
+        // allocating an additional full tile for each input frame.
+        std::vector<unsigned char> frameBytes(tileBytesCapacity);
         for (std::size_t i=0;i<frameTotal;++i) {
-            byteBuffers[i].resize(tileBytesCapacity);
             bandBuffers[i].resize(tileSamplesCapacity);
         }
         std::vector<std::uint16_t> outputBand(tileSamplesCapacity);
@@ -336,7 +339,7 @@ Java_org_starforge_android_NativeBridge_stackRgbPpm16Files(
                 const std::size_t pixels=cols*rows, samplesCount=pixels*3U;
                 const std::size_t tileBytes=samplesCount*2U;
                 for(std::size_t frame=0;frame<frameTotal;++frame) {
-                    auto& bytes=byteBuffers[frame]; auto& samples=bandBuffers[frame];
+                    auto& bytes=frameBytes; auto& samples=bandBuffers[frame];
                     std::ifstream input(inputFiles[frame],std::ios::binary);
                     if(!input.is_open()){output.close();std::remove(outputFile.c_str());return makeResult16(env,"ERROR|Cannot reopen frame "+std::to_string(frame+1));}
                     bool ok=true;
