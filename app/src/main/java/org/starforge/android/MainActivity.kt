@@ -1112,6 +1112,21 @@ class MainActivity : Activity() {
     ) {
         super.onActivityResult(requestCode, resultCode, data)
 
+        if (requestCode == requestGraXpertModel) {
+            if (resultCode != RESULT_OK || data?.data == null) return
+            try {
+                val uri = data.data!!
+                val flags = data.flags and Intent.FLAG_GRANT_READ_URI_PERMISSION
+                if (flags != 0) contentResolver.takePersistableUriPermission(uri, flags)
+                val message = GraXpertModelManager.importModel(this, uri)
+                graXpertModelStatus.text = message
+                Toast.makeText(this, message, Toast.LENGTH_LONG).show()
+            } catch (error: Exception) {
+                graXpertModelStatus.text = "Import failed: " + (error.message ?: "unknown error")
+            }
+            return
+        }
+
         if (requestCode == requestOutputFolder) {
             if (resultCode != RESULT_OK || data?.data == null) return
             val uri = data.data!!
