@@ -370,13 +370,23 @@ object Starforge16StackingWorkflow {
             val finalSource = output
             val gradientCorrected = File(output.parentFile, output.nameWithoutExtension + "_gradient.ppm")
             val enhanced = File(output.parentFile, output.nameWithoutExtension + "_enhanced.ppm")
-            val fits = File(output.parentFile, output.nameWithoutExtension + ".fits")
-            val tiff = File(output.parentFile, output.nameWithoutExtension + ".tif")
+            val fits = File(context.getExternalFilesDir(null) ?: context.filesDir,
+                "STARFORGE_16BIT_" + System.currentTimeMillis() + ".fits")
+            var tiffGalleryResult = "TIFF:NOT_SAVED"
             var galleryResult = "GALLERY:NOT_SAVED"
             try {
-                onProgress("Mengekspor hasil FITS dan TIFF")
+                onProgress("Mengekspor master FITS 16-bit")
                 StarforgeExport16.exportFits(finalSource, fits)
-                StarforgeExport16.exportTiff(finalSource, tiff)
+                // Publish a real 16-bit TIFF directly to Pictures/STARFORGE
+                // through MediaStore. A cacheDir TIFF is not a Gallery export.
+                onProgress("Menyimpan TIFF 16-bit ke Pictures/STARFORGE")
+                tiffGalleryResult = Tiff16Exporter.saveToGallery(context, finalSource).fold(
+                    { "TIFF:SAVED:$it" },
+                    { "TIFF:ERROR:${it.message ?: "ekspor TIFF gagal"}" }
+                )
+                if (tiffGalleryResult.startsWith("TIFF:ERROR:")) {
+                    throw IllegalStateException(tiffGalleryResult.removePrefix("TIFF:ERROR:"))
+                }
                 // Create a Gallery-friendly JPEG view; preserve the 16-bit masters.
                 onProgress("Membuat JPEG pratinjau untuk Galeri")
                 val gallery = ImageExportManager.savePpmPreviewToGallery(
@@ -389,7 +399,7 @@ object Starforge16StackingWorkflow {
                 // PPM is an internal working copy; FITS/TIFF remain scientific masters.
                 output.delete()
             } catch (exportError: Exception) {
-                fits.delete(); tiff.delete()
+                fits.delete()
                 return "ERROR|Stack berhasil tetapi ekspor FITS/TIFF gagal: " +
                     (exportError.message ?: "kesalahan format")
             } finally {
@@ -400,7 +410,7 @@ object Starforge16StackingWorkflow {
                         }
             result + "|REGISTERED|" + registrationReports.joinToString(",") +
                 "|CROP:" + crop.width + "x" + crop.height +
-                "|BACKGROUND:" + (exportSource == gradientCorrected) + "|OPENCV:" + (finalSource == enhanced) + "|FITS:" + fits.absolutePath + "|TIFF:" + tiff.absolutePath + "|" + galleryResult
+                "|BACKGROUND:" + (exportSource == gradientCorrected) + "|OPENCV:" + (finalSource == enhanced) + "|FITS:" + fits.absolutePath + "|" + tiffGalleryResult + "|" + galleryResult
         } catch (error: UnsatisfiedLinkError) {
             "ERROR|Native RGB calibration engine tidak tersedia"
         } catch (error: Exception) {
