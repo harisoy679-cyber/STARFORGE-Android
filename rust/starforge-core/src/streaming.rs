@@ -1,0 +1,255 @@
+//! Out-of-core PPM16 stacking. File descriptors are opened one at a time;
+//! image data is processed in bounded horizontal tiles.
+use crate::stacking::stack_rgb16;
+use std::ffi::{CStr, c_char};
+use std::fs::{self, File, OpenOptions};
+use std::io::{Read, Seek, SeekFrom, Write};
+use std::path::{Path, PathBuf};
+
+const WORKING_SET_BUDGET: usize = 48 * 1024 * 1024;
+const MAX_TILE_PIXELS: usize = 1_048_576;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StreamError {
+    InvalidInput,
+    OpenInput,
+    InvalidHeader,
+    DimensionMismatch,
+    Overflow,
+    ReadInput,
+    CreateOutput,
+    WriteOutput,
+    StackFailed,
+    PublishOutput,
+}
+
+struct Ppm16 {
+    path: PathBuf,
+    width: usize,
+    height: usize,
+    data_offset: u64,
+}
+
+fn token<R: Read>(r: &mut R) -> Result<String, StreamError> {
+    let mut bytes = Vec::new();
+    let mut b = [0u8; 1];
+    loop {
+        if r.read(&mut b).map_err(|_| StreamError::InvalidHeader)? == 0 {
+            return Err(StreamError::InvalidHeader);
+        }
+        if b[0] == b'#' {
+            loop {
+                if r.read(&mut b).map_err(|_| StreamError::InvalidHeader)? == 0 || b[0] == b'\n' { break; }
+            }
+        } else if b[0].is_ascii_whitespace() {
+            continue;
+        } else {
+            bytes.push(b[0]);
+            break;
+        }
+    }
+    loop {
+        if r.read(&mut b).map_err(|_| StreamError::InvalidHeader)? == 0 { break; }
+        if b[0].is_ascii_whitespace() { break; }
+        if b[0] == b'#' {
+            loop {
+                if r.read(&mut b).map_err(|_| StreamError::InvalidHeader)? == 0 || b[0] == b'\n' { break; }
+            }
+            break;
+        }
+        bytes.push(b[0]);
+        if bytes.len() > 32 { return Err(StreamError::InvalidHeader); }
+    }
+    String::from_utf8(bytes).map_err(|_| StreamError::InvalidHeader)
+}
+
+fn inspect(path: &Path) -> Result<Ppm16, StreamError> {
+    let mut f = File::open(path).map_err(|_| StreamError::OpenInput)?;
+    if token(&mut f)? != "P6" { return Err(StreamError::InvalidHeader); }
+    let w: usize = token(&mut f)?.parse().map_err(|_| StreamError::InvalidHeader)?;
+    let h: usize = token(&mut f)?.parse().map_err(|_| StreamError::InvalidHeader)?;
+    if token(&mut f)? != "65535" || w == 0 || h == 0 { return Err(StreamError::InvalidHeader); }
+    let offset = f.stream_position().map_err(|_| StreamError::InvalidHeader)?;
+    w.checked_mul(h).and_then(|p| p.checked_mul(6)).ok_or(StreamError::Overflow)?;
+    Ok(Ppm16 { path: path.to_path_buf(), width: w, height: h, data_offset: offset })
+}
+
+fn read_tile(meta: &Ppm16, y: usize, x: usize, rows: usize, cols: usize, bytes: &mut [u8]) -> Result<(), StreamError> {
+    let mut f = File::open(&meta.path).map_err(|_| StreamError::OpenInput)?;
+    let row_bytes = meta.width.checked_mul(6).ok_or(StreamError::Overflow)?;
+    let tile_row_bytes = cols.checked_mul(6).ok_or(StreamError::Overflow)?;
+    for row in 0..rows {
+        let offset = meta.data_offset
+            .checked_add(((y + row).checked_mul(row_bytes).ok_or(StreamError::Overflow)?)
+            .checked_add(x.checked_mul(6).ok_or(StreamError::Overflow)? ) as u64)
+            .ok_or(StreamError::Overflow)?;
+        f.seek(SeekFrom::Start(offset)).map_err(|_| StreamError::ReadInput)?;
+        let start = row.checked_mul(tile_row_bytes).ok_or(StreamError::Overflow)?;
+        f.read_exact(&mut bytes[start..start + tile_row_bytes]).map_err(|_| StreamError::ReadInput)?;
+    }
+    Ok(())
+}
+
+pub fn stack_ppm16_files(paths: &[PathBuf], output: &Path, method: i32) -> Result<(usize, usize), StreamError> {
+    if paths.len() < 2 || !(0..=4).contains(&method) { return Err(StreamError::InvalidInput); }
+    if paths.iter().any(|p| p == output) { return Err(StreamError::InvalidInput); }
+    let mut metadata = Vec::with_capacity(paths.len());
+    for p in paths { metadata.push(inspect(p)?); }
+    let width = metadata[0].width;
+    let height = metadata[0].height;
+    if metadata.iter().any(|m| m.width != width || m.height != height) {
+        return Err(StreamError::DimensionMismatch);
+    }
+
+    // Account for decoded frame tiles, RGB16 output, and shared byte buffers.
+    // Rust's per-worker robust-method scratch is bounded by MAX_WORKERS * O(frame_count).
+    let bytes_per_pixel = paths.len().checked_mul(6).and_then(|v| v.checked_add(18)).ok_or(StreamError::Overflow)?;
+    let tile_pixels = (WORKING_SET_BUDGET / bytes_per_pixel).clamp(1, MAX_TILE_PIXELS);
+    let tile_width = width.min(tile_pixels);
+    let tile_height = (tile_pixels / tile_width).max(1).min(height);
+    let capacity = tile_width.checked_mul(tile_height).ok_or(StreamError::Overflow)?;
+    let sample_capacity = capacity.checked_mul(3).ok_or(StreamError::Overflow)?;
+    let byte_capacity = sample_capacity.checked_mul(2).ok_or(StreamError::Overflow)?;
+
+    let temp = PathBuf::from(format!("{}.part", output.to_string_lossy()));
+    let result = (|| {
+        let mut out = OpenOptions::new().create(true).truncate(true).write(true).read(true)
+            .open(&temp).map_err(|_| StreamError::CreateOutput)?;
+        write!(out, "P6\n{} {}\n65535\n", width, height).map_err(|_| StreamError::WriteOutput)?;
+        let pixel_offset = out.stream_position().map_err(|_| StreamError::WriteOutput)?;
+        let mut frame_bytes = vec![0u8; byte_capacity];
+        let mut frame_storage: Vec<Vec<u16>> = (0..paths.len()).map(|_| vec![0u16; sample_capacity]).collect();
+        let mut frame_ptrs = vec![std::ptr::null::<u16>(); paths.len()];
+        let mut output_samples = vec![0u16; sample_capacity];
+        let mut output_bytes = vec![0u8; byte_capacity];
+
+        for y in (0..height).step_by(tile_height) {
+            let rows = tile_height.min(height - y);
+            for x in (0..width).step_by(tile_width) {
+                let cols = tile_width.min(width - x);
+                let pixels = rows.checked_mul(cols).ok_or(StreamError::Overflow)?;
+                let samples = pixels.checked_mul(3).ok_or(StreamError::Overflow)?;
+                let byte_count = samples.checked_mul(2).ok_or(StreamError::Overflow)?;
+                for (i, meta) in metadata.iter().enumerate() {
+                    read_tile(meta, y, x, rows, cols, &mut frame_bytes[..byte_count])?;
+                    let dst = &mut frame_storage[i][..samples];
+                    for (j, value) in dst.iter_mut().enumerate() {
+                        let k = j * 2;
+                        *value = u16::from_be_bytes([frame_bytes[k], frame_bytes[k + 1]]);
+                    }
+                    frame_ptrs[i] = dst.as_ptr();
+                }
+                let frames: Vec<&[u16]> = frame_storage.iter().map(|v| &v[..samples]).collect();
+                if !stack_rgb16(&frames, None, pixels, method, &mut output_samples[..samples]) {
+                    return Err(StreamError::StackFailed);
+                }
+                for (i, value) in output_samples[..samples].iter().enumerate() {
+                    let b = value.to_be_bytes();
+                    output_bytes[i * 2] = b[0];
+                    output_bytes[i * 2 + 1] = b[1];
+                }
+                let row_bytes = cols.checked_mul(6).ok_or(StreamError::Overflow)?;
+                for row in 0..rows {
+                    let dst_offset = pixel_offset
+                        .checked_add((((y + row).checked_mul(width).ok_or(StreamError::Overflow)? + x)
+                        .checked_mul(6).ok_or(StreamError::Overflow)?) as u64)
+                        .ok_or(StreamError::Overflow)?;
+                    out.seek(SeekFrom::Start(dst_offset)).map_err(|_| StreamError::WriteOutput)?;
+                    let start = row * row_bytes;
+                    out.write_all(&output_bytes[start..start + row_bytes]).map_err(|_| StreamError::WriteOutput)?;
+                }
+            }
+        }
+        out.sync_all().map_err(|_| StreamError::WriteOutput)?;
+        drop(out);
+        fs::rename(&temp, output).map_err(|_| StreamError::PublishOutput)?;
+        Ok((width, height))
+    })();
+    if result.is_err() { let _ = fs::remove_file(&temp); }
+    result
+}
+
+/// C ABI status: 0 success; 1 invalid input; 2 input/header/dimension error;
+/// 3 output error; 4 stack kernel failure; 5 output publish failure.
+#[no_mangle]
+pub unsafe extern "C" fn sf_stack_rgb16_ppm_files(
+    input_paths: *const *const c_char,
+    frame_count: usize,
+    output_path: *const c_char,
+    method: i32,
+) -> i32 {
+    if input_paths.is_null() || output_path.is_null() || frame_count < 2 { return 1; }
+    let ptrs = unsafe { std::slice::from_raw_parts(input_paths, frame_count) };
+    if ptrs.iter().any(|p| p.is_null()) { return 1; }
+    let out = match unsafe { CStr::from_ptr(output_path) }.to_str() { Ok(v) if !v.is_empty() => PathBuf::from(v), _ => return 1 };
+    let mut paths = Vec::with_capacity(frame_count);
+    for p in ptrs {
+        match unsafe { CStr::from_ptr(p) }.to_str() {
+            Ok(v) if !v.is_empty() => paths.push(PathBuf::from(v)),
+            _ => return 1,
+        }
+    }
+    match stack_ppm16_files(&paths, &out, method) {
+        Ok(_) => 0,
+        Err(StreamError::InvalidInput | StreamError::Overflow) => 1,
+        Err(StreamError::OpenInput | StreamError::InvalidHeader | StreamError::DimensionMismatch | StreamError::ReadInput) => 2,
+        Err(StreamError::CreateOutput | StreamError::WriteOutput) => 3,
+        Err(StreamError::StackFailed) => 4,
+        Err(StreamError::PublishOutput) => 5,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    fn temp_dir() -> PathBuf {
+        let n = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
+        let p = std::env::temp_dir().join(format!("starforge-stream-{n}"));
+        fs::create_dir_all(&p).unwrap();
+        p
+    }
+    fn write_ppm(path: &Path, pixels: &[[u16; 3]]) {
+        let mut f = File::create(path).unwrap();
+        write!(f, "P6\n{} 1\n65535\n", pixels.len()).unwrap();
+        for px in pixels { for c in px { f.write_all(&c.to_be_bytes()).unwrap(); } }
+    }
+    fn read_ppm(path: &Path) -> Vec<u16> {
+        let m = inspect(path).unwrap();
+        let mut f = File::open(path).unwrap();
+        f.seek(SeekFrom::Start(m.data_offset)).unwrap();
+        let mut b = Vec::new(); f.read_to_end(&mut b).unwrap();
+        b.chunks_exact(2).map(|v| u16::from_be_bytes([v[0], v[1]])).collect()
+    }
+    #[test]
+    fn streams_average_and_median_to_atomic_output() {
+        let dir = temp_dir();
+        let a = dir.join("a.ppm"); let b = dir.join("b.ppm"); let out = dir.join("out.ppm");
+        write_ppm(&a, &[[100, 200, 300], [1000, 2000, 3000]]);
+        write_ppm(&b, &[[300, 400, 500], [3000, 4000, 5000]]);
+        assert_eq!(stack_ppm16_files(&[a.clone(), b.clone()], &out, 0).unwrap(), (2, 1));
+        assert_eq!(read_ppm(&out), vec![200, 300, 400, 2000, 3000, 4000]);
+        assert_eq!(stack_ppm16_files(&[a, b], &out, 1).unwrap(), (2, 1));
+        assert_eq!(read_ppm(&out), vec![200, 300, 400, 2000, 3000, 4000]);
+        fs::remove_dir_all(dir).unwrap();
+    }
+    #[test]
+    fn rejects_dimension_mismatch_without_publishing_partial_output() {
+        let dir = temp_dir();
+        let a = dir.join("a.ppm"); let b = dir.join("b.ppm"); let out = dir.join("out.ppm");
+        write_ppm(&a, &[[1, 2, 3]]);
+        write_ppm(&b, &[[1, 2, 3], [4, 5, 6]]);
+        assert_eq!(stack_ppm16_files(&[a, b], &out, 0), Err(StreamError::DimensionMismatch));
+        assert!(!out.exists());
+        fs::remove_dir_all(dir).unwrap();
+    }
+    #[test]
+    fn rejects_in_place_output_to_protect_source_frames() {
+        let dir = temp_dir();
+        let a = dir.join("a.ppm"); let b = dir.join("b.ppm");
+        write_ppm(&a, &[[1, 2, 3]]); write_ppm(&b, &[[4, 5, 6]]);
+        assert_eq!(stack_ppm16_files(&[a.clone(), b], &a, 0), Err(StreamError::InvalidInput));
+        fs::remove_dir_all(dir).unwrap();
+    }
+}
