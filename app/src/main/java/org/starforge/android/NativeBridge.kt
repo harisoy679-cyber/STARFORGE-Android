@@ -13,6 +13,9 @@ object NativeBridge {
     // Native engine status
     external fun engineStatus(): String
 
+    // Runs a deterministic Rust-kernel smoke test through JNI.
+    external fun rustCoreSelfTest(): String
+
     // Decode RAW DNG into 16-bit grayscale PGM mosaic
     external fun decodeRawMosaic(
         inputPath: String,
