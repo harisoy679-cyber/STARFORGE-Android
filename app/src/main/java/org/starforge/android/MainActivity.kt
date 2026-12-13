@@ -1626,11 +1626,14 @@ class MainActivity : Activity() {
 
     private fun updateEngineStatus() {
         engineStatus.text = try {
-            NativeBridge.engineStatus()
+            val native = NativeBridge.engineStatus()
+            val rust = NativeBridge.rustCoreSelfTest()
+            val tiled = NativeBridge.rustTileSelfTest()
+            "$native\n$rust\n$tiled"
         } catch (_: UnsatisfiedLinkError) {
-            "Native library unavailable"
-        } catch (_: Exception) {
-            "Native core unavailable"
+            "Native/Rust library unavailable or ABI mismatch"
+        } catch (error: Exception) {
+            "Native core check failed: " + (error.message ?: "unknown error")
         }
     }
 

@@ -91,6 +91,13 @@ set_target_properties(libraw PROPERTIES
     INTERFACE_INCLUDE_DIRECTORIES "${LIBRAW_ROOT}/include"
 )
 
+set(STARFORGE_RUST_LIB "${CMAKE_CURRENT_SOURCE_DIR}/rust-libs/${ANDROID_ABI}/libstarforge_core.a")
+if(NOT EXISTS "${STARFORGE_RUST_LIB}")
+    message(FATAL_ERROR "Missing Rust core for ${ANDROID_ABI}: ${STARFORGE_RUST_LIB}. Run the Rust Android build step first.")
+endif()
+add_library(starforge_rust STATIC IMPORTED GLOBAL)
+set_target_properties(starforge_rust PROPERTIES IMPORTED_LOCATION "${STARFORGE_RUST_LIB}")
+
 add_library(starforge_native SHARED
     native_bridge.cpp
     stacking_engine.cpp
@@ -103,6 +110,8 @@ add_library(starforge_native SHARED
     astro_postprocessing16.cpp
 )
 
+target_include_directories(starforge_native PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../../../../rust/include")
+
 target_compile_features(starforge_native PRIVATE cxx_std_23)
 
 # Keep native image-processing kernels optimized even in the debug APK.
@@ -113,4 +122,4 @@ target_compile_options(starforge_native PRIVATE
     -fno-math-errno
 )
 
-target_link_libraries(starforge_native PRIVATE libraw skyshot z android log)
+target_link_libraries(starforge_native PRIVATE starforge_rust libraw skyshot z android log dl m)

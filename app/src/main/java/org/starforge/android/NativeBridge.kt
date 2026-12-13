@@ -13,6 +13,24 @@ object NativeBridge {
     // Native engine status
     external fun engineStatus(): String
 
+    // Runs a deterministic Rust-kernel smoke test through JNI.
+    external fun rustCoreSelfTest(): String
+
+    // Verifies bounded Rust tile extraction and layer recomposition through JNI.
+    external fun rustTileSelfTest(): String
+
+    // Stream RGB32F layer files through bounded Rust tiles.
+    external fun processStarLayerFiles(
+        firstPath: String,
+        secondPath: String,
+        outputPath: String,
+        width: Int,
+        height: Int,
+        tilePixels: Int,
+        mode: Int,
+        opacity: Float
+    ): String
+
     // Decode RAW DNG into 16-bit grayscale PGM mosaic
     external fun decodeRawMosaic(
         inputPath: String,
