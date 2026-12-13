@@ -4,6 +4,11 @@
 
 #include <cstdint>
 #include <fstream>
+#include <filesystem>
+#include <cstdio>
+#include <vector>
+#include <algorithm>
+#include <limits>
 #include <string>
 #include <cmath>
 
@@ -50,6 +55,103 @@ Java_org_starforge_android_NativeBridge_rustTileSelfTest(JNIEnv* env, jobject) {
         }
     }
     return makeResult(env, "RUST_TILE_OK|bounded tile extraction and recomposition verified");
+}
+
+
+/// Streaming file bridge for the Stars / Starless layer workflow.
+/// Inputs and output are raw interleaved RGB32F linear-light samples.
+/// mode 0: output signed residual (original - starless).
+/// mode 1: output recomposed image (starless + opacity * stars).
+extern "C"
+JNIEXPORT jstring JNICALL
+Java_org_starforge_android_NativeBridge_processStarLayerFiles(
+        JNIEnv* env, jobject, jstring firstPath, jstring secondPath,
+        jstring outputPath, jint width, jint height, jint tilePixels,
+        jint mode, jfloat opacity) {
+    if (!firstPath || !secondPath || !outputPath || width <= 0 || height <= 0 ||
+        tilePixels <= 0 || (mode != 0 && mode != 1) ||
+        !std::isfinite(opacity) || opacity < 0.0f || opacity > 1.0f) {
+        return makeResult(env, "ERROR|Invalid layer processing arguments");
+    }
+    const char* firstUtf = env->GetStringUTFChars(firstPath, nullptr);
+    const char* secondUtf = env->GetStringUTFChars(secondPath, nullptr);
+    const char* outputUtf = env->GetStringUTFChars(outputPath, nullptr);
+    if (!firstUtf || !secondUtf || !outputUtf) {
+        if (firstUtf) env->ReleaseStringUTFChars(firstPath, firstUtf);
+        if (secondUtf) env->ReleaseStringUTFChars(secondPath, secondUtf);
+        if (outputUtf) env->ReleaseStringUTFChars(outputPath, outputUtf);
+        return makeResult(env, "ERROR|Unable to read layer file paths");
+    }
+    const std::string first(firstUtf), second(secondUtf), output(outputUtf);
+    env->ReleaseStringUTFChars(firstPath, firstUtf);
+    env->ReleaseStringUTFChars(secondPath, secondUtf);
+    env->ReleaseStringUTFChars(outputPath, outputUtf);
+
+    const std::uint64_t pixels = static_cast<std::uint64_t>(width) * static_cast<std::uint64_t>(height);
+    if (pixels == 0 || pixels > (static_cast<std::uint64_t>(SIZE_MAX) / (3U * sizeof(float)))) {
+        return makeResult(env, "ERROR|Image dimensions overflow");
+    }
+    const std::size_t samples = static_cast<std::size_t>(pixels * 3U);
+    const std::uint64_t expectedBytes = static_cast<std::uint64_t>(samples) * sizeof(float);
+    std::error_code ec;
+    if (std::filesystem::file_size(first, ec) != expectedBytes || ec ||
+        std::filesystem::file_size(second, ec) != expectedBytes || ec) {
+        return makeResult(env, "ERROR|RGB32F input size does not match dimensions");
+    }
+    if (output == first || output == second || first == second) {
+        return makeResult(env, "ERROR|Layer input and output paths must be distinct");
+    }
+
+    const std::string temporary = output + ".part";
+    std::ifstream inputA(first, std::ios::binary);
+    std::ifstream inputB(second, std::ios::binary);
+    std::ofstream destination(temporary, std::ios::binary | std::ios::trunc);
+    if (!inputA || !inputB || !destination) {
+        return makeResult(env, "ERROR|Cannot open layer input or output file");
+    }
+
+    const std::size_t tileSamples = std::max<std::size_t>(3U,
+        std::min<std::size_t>(static_cast<std::size_t>(tilePixels) * 3U, samples) / 3U * 3U);
+    std::vector<float> bufferA(tileSamples), bufferB(tileSamples), result(tileSamples);
+    std::size_t processed = 0;
+    while (processed < samples) {
+        const std::size_t count = std::min(tileSamples, samples - processed);
+        const std::size_t bytes = count * sizeof(float);
+        inputA.read(reinterpret_cast<char*>(bufferA.data()), static_cast<std::streamsize>(bytes));
+        inputB.read(reinterpret_cast<char*>(bufferB.data()), static_cast<std::streamsize>(bytes));
+        if (!inputA || !inputB) {
+            destination.close();
+            std::remove(temporary.c_str());
+            return makeResult(env, "ERROR|Unexpected end of layer input");
+        }
+        const int status = mode == 0
+            ? sf_extract_star_layer_tiled(bufferA.data(), bufferB.data(), result.data(), count, count)
+            : sf_composite_layers_tiled(bufferA.data(), bufferB.data(), opacity, result.data(), count, count);
+        if (status != 0) {
+            destination.close();
+            std::remove(temporary.c_str());
+            return makeResult(env, "ERROR|Rust layer kernel rejected tile: " + std::to_string(status));
+        }
+        destination.write(reinterpret_cast<const char*>(result.data()), static_cast<std::streamsize>(bytes));
+        if (!destination) {
+            destination.close();
+            std::remove(temporary.c_str());
+            return makeResult(env, "ERROR|Failed writing layer output");
+        }
+        processed += count;
+    }
+    destination.close();
+    if (!destination) {
+        std::remove(temporary.c_str());
+        return makeResult(env, "ERROR|Failed finalizing layer output");
+    }
+    std::remove(output.c_str());
+    if (std::rename(temporary.c_str(), output.c_str()) != 0) {
+        std::remove(temporary.c_str());
+        return makeResult(env, "ERROR|Cannot publish layer output");
+    }
+    return makeResult(env, "OK|processed_samples=" + std::to_string(processed) +
+        "|tile_samples=" + std::to_string(tileSamples) + "|" + output);
 }
 
 extern "C"
