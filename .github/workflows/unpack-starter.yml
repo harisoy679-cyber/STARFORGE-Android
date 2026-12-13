@@ -185,6 +185,24 @@ jobs:
             "ndk;27.2.12479018" \
             "cmake;3.22.1"
 
+      # Cross-compile Rust core for both Android ABIs before CMake configures JNI.
+      - name: Build Rust core for Android
+        shell: bash
+        run: |
+          set -euo pipefail
+          rustup target add aarch64-linux-android armv7-linux-androideabi
+          NDK="$ANDROID_HOME/ndk/27.2.12479018"
+          TOOLCHAIN="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          mkdir -p app/src/main/cpp/rust-libs/arm64-v8a app/src/main/cpp/rust-libs/armeabi-v7a
+          export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$TOOLCHAIN/aarch64-linux-android26-clang"
+          export CARGO_TARGET_ARMV7_LINUX_ANDROIDEABI_LINKER="$TOOLCHAIN/armv7a-linux-androideabi26-clang"
+          cargo build --manifest-path rust/starforge-core/Cargo.toml --release --target aarch64-linux-android --locked
+          cargo build --manifest-path rust/starforge-core/Cargo.toml --release --target armv7-linux-androideabi --locked
+          cp rust/starforge-core/target/aarch64-linux-android/release/libstarforge_core.a app/src/main/cpp/rust-libs/arm64-v8a/
+          cp rust/starforge-core/target/armv7-linux-androideabi/release/libstarforge_core.a app/src/main/cpp/rust-libs/armeabi-v7a/
+          test -s app/src/main/cpp/rust-libs/arm64-v8a/libstarforge_core.a
+          test -s app/src/main/cpp/rust-libs/armeabi-v7a/libstarforge_core.a
+
       # 9. Bangun LibRaw untuk Android
       - name: Build LibRaw for Android
         shell: bash
