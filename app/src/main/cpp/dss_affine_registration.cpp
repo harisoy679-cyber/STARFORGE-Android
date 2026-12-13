@@ -28,8 +28,28 @@ bool readPgm(const std::string& path, Image& im) {
  if(!tok(s))return false; int maxv=0; try{maxv=std::stoi(s);}catch(...){return false;}
  if(im.w<16||im.h<16||im.w>30000||im.h>30000||maxv<1||maxv>65535)return false;
  size_t n=(size_t)im.w*im.h; if(n>150000000)return false; im.p.resize(n);
- if(maxv<256){std::vector<uint8_t>b(n);if(!f.read((char*)b.data(),(std::streamsize)n))return false;for(size_t i=0;i<n;i++)im.p[i]=(uint16_t)(b[i]*65535u/(unsigned)maxv);}
- else{std::vector<uint8_t>b(n*2);if(!f.read((char*)b.data(),(std::streamsize)b.size()))return false;for(size_t i=0;i<n;i++)im.p[i]=(uint16_t)((((unsigned)b[2*i]<<8)|b[2*i+1])*65535u/(unsigned)maxv);}
+ // Decode in bounded chunks instead of allocating a second full-frame byte
+ // array beside the uint16 image. This cuts registration peak RAM substantially
+ // on large PGM luminance frames and avoids frame-size-proportional scratch.
+ const size_t bytesPerSample=maxv<256?1U:2U;
+ constexpr size_t chunkLimit=1U<<20;
+ std::vector<uint8_t> buffer(std::min(chunkLimit,n*bytesPerSample));
+ size_t done=0;
+ while(done<n){
+  size_t count=std::min(buffer.size()/bytesPerSample,n-done);
+  size_t byteCount=count*bytesPerSample;
+  if(!f.read((char*)buffer.data(),(std::streamsize)byteCount))return false;
+  if(bytesPerSample==1){
+   for(size_t i=0;i<count;++i)
+    im.p[done+i]=(uint16_t)((unsigned)buffer[i]*65535u/(unsigned)maxv);
+  }else{
+   for(size_t i=0;i<count;++i){
+    unsigned value=((unsigned)buffer[2*i]<<8)|buffer[2*i+1];
+    im.p[done+i]=(uint16_t)(value*65535u/(unsigned)maxv);
+   }
+  }
+  done+=count;
+ }
  return true;
 }
 std::vector<Star> stars(const Image& im,double threshold,int limit){
