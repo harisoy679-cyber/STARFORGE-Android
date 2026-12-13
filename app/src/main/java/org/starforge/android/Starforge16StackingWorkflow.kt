@@ -243,7 +243,7 @@ object Starforge16StackingWorkflow {
                     grayFiles[referenceIndex].absolutePath, grayFiles[index].absolutePath,
                     1200.0, 4000, 3.0
                 )
-                if (fit.size < 8) {
+                if (fit.size < 9) {
                     registrationReports.add("F" + (index + 1) + ":REJECTED_NO_MATCH_Q" + "%.3f".format(java.util.Locale.US, quality[index][3]))
                     calibratedLights[index].delete()
                     temporary.remove(calibratedLights[index])
@@ -255,8 +255,10 @@ object Starforge16StackingWorkflow {
                 val scaleX = kotlin.math.hypot(fit[0], fit[3])
                 val scaleY = kotlin.math.hypot(fit[1], fit[4])
                 val determinant = fit[0] * fit[4] - fit[1] * fit[3]
-                val valid = inliers >= 8 && ratio >= 0.28 && determinant > 0.0 &&
-                    scaleX in 0.80..1.20 && scaleY in 0.80..1.20 &&
+                val residualP95 = fit[8]
+                val valid = inliers >= 8 && ratio >= 0.35 && determinant > 0.0 &&
+                    scaleX in 0.85..1.15 && scaleY in 0.85..1.15 &&
+                    residualP95.isFinite() && residualP95 <= 3.0 &&
                     fit.take(6).all { it.isFinite() }
                 if (!valid) {
                     registrationReports.add("F" + (index + 1) + ":REJECTED_" + inliers + "of" + matches + "_Q" + "%.3f".format(java.util.Locale.US, quality[index][3]))
