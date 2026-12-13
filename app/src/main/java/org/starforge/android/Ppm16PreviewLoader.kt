@@ -1,158 +1,167 @@
-
 package org.starforge.android
 
 import android.graphics.Bitmap
 import java.io.BufferedInputStream
 import java.io.File
 import java.io.FileInputStream
+import kotlin.math.asinh
 import kotlin.math.ceil
 import kotlin.math.max
+import kotlin.math.pow
 
+/**
+ * Builds a display-only 8-bit preview from a linear 16-bit RGB stack.
+ * The scientific PPM/FITS/TIFF masters are never modified by this stretch.
+ */
 object Ppm16PreviewLoader {
+    private data class Header(val width: Int, val height: Int, val maxValue: Int)
 
-    fun load(
-        file: File,
-        maxDimension: Int = 1600
-    ): Bitmap? {
-
-        if (!file.exists() || !file.isFile || maxDimension <= 0) {
-            return null
+    private fun readHeader(input: BufferedInputStream): Header? {
+        fun token(): String? {
+            val value = StringBuilder()
+            var c: Int
+            while (true) {
+                c = input.read()
+                if (c < 0) return null
+                if (c == '#'.code) {
+                    while (true) {
+                        val comment = input.read()
+                        if (comment < 0 || comment == '\n'.code) break
+                    }
+                    continue
+                }
+                if (!c.toChar().isWhitespace()) break
+            }
+            while (c >= 0 && !c.toChar().isWhitespace()) {
+                value.append(c.toChar())
+                c = input.read()
+            }
+            // PPM uses one whitespace separator after maxval. Consume LF after CR.
+            if (c == '\r'.code && input.markSupported()) {
+                input.mark(1)
+                if (input.read() != '\n'.code) input.reset()
+            }
+            return value.toString()
         }
 
+        if (token() != "P6") return null
+        val width = token()?.toIntOrNull() ?: return null
+        val height = token()?.toIntOrNull() ?: return null
+        val maxValue = token()?.toIntOrNull() ?: return null
+        if (width <= 0 || height <= 0 || maxValue != 65535) return null
+        return Header(width, height, maxValue)
+    }
+
+    private fun readRow(input: BufferedInputStream, row: ByteArray): Boolean {
+        var offset = 0
+        while (offset < row.size) {
+            val count = input.read(row, offset, row.size - offset)
+            if (count <= 0) return false
+            offset += count
+        }
+        return true
+    }
+
+    private fun percentile(histogram: LongArray, total: Long, fraction: Double): Int {
+        val target = (total * fraction).toLong().coerceAtLeast(1L)
+        var accumulated = 0L
+        for (i in histogram.indices) {
+            accumulated += histogram[i]
+            if (accumulated >= target) return i * 16
+        }
+        return 65535
+    }
+
+    fun load(file: File, maxDimension: Int = 1600): Bitmap? {
+        if (!file.isFile || file.length() <= 0L || maxDimension <= 0) return null
+
         return try {
+            // Pass 1: estimate robust black/white points from sampled luminance.
+            val histogram = LongArray(4096)
+            var histogramCount = 0L
             BufferedInputStream(FileInputStream(file)).use { input ->
-
-                fun readToken(): String? {
-                    val token = StringBuilder()
-                    var value: Int
-
-                    while (true) {
-                        value = input.read()
-                        if (value == -1) return null
-
-                        if (value == '#'.code) {
-                            while (true) {
-                                val c = input.read()
-                                if (c == -1 || c == '\n'.code) break
-                            }
-                            continue
+                val header = readHeader(input) ?: return null
+                val row = ByteArray(header.width * 6)
+                val sampleStep = max(1, max(header.width, header.height) / 1200)
+                for (y in 0 until header.height) {
+                    if (!readRow(input, row)) return null
+                    if (y % sampleStep != 0) continue
+                    for (x in 0 until header.width step sampleStep) {
+                        val p = x * 6
+                        fun channel(offset: Int): Int {
+                            val hi = row[offset].toInt() and 0xFF
+                            val lo = row[offset + 1].toInt() and 0xFF
+                            return (hi shl 8) or lo
                         }
-
-                        if (!value.toChar().isWhitespace()) break
+                        val luminance = (0.2126 * channel(p) +
+                            0.7152 * channel(p + 2) +
+                            0.0722 * channel(p + 4)).toInt().coerceIn(0, 65535)
+                        histogram[(luminance / 16).coerceIn(0, 4095)]++
+                        histogramCount++
                     }
-
-                    while (value != -1 &&
-                        !value.toChar().isWhitespace()) {
-                        token.append(value.toChar())
-                        value = input.read()
-                    }
-
-                    return token.toString()
                 }
+            }
+            if (histogramCount == 0L) return null
 
-                if (readToken() != "P6") return null
+            val black = percentile(histogram, histogramCount, 0.005)
+            val white = percentile(histogram, histogramCount, 0.9995)
+                .coerceAtLeast(black + 512).coerceAtMost(65535)
+            val range = (white - black).toDouble().coerceAtLeast(512.0)
+            // Asinh is a standard astronomical display stretch: it lifts faint
+            // nebulosity while compressing bright stars more gently than gamma.
+            val stretchStrength = 10.0
+            val denominator = asinh(stretchStrength)
+            fun display(value: Int): Int {
+                val normalized = ((value - black) / range).coerceIn(0.0, 1.0)
+                val stretched = (asinh(stretchStrength * normalized) / denominator)
+                    .coerceIn(0.0, 1.0)
+                val perceptual = stretched.pow(0.92)
+                return (perceptual * 255.0 + 0.5).toInt().coerceIn(0, 255)
+            }
 
-                val width = readToken()?.toIntOrNull() ?: return null
-                val height = readToken()?.toIntOrNull() ?: return null
-                val maxValue = readToken()?.toIntOrNull() ?: return null
-
-                if (width <= 0 || height <= 0 ||
-                    maxValue != 65535) {
-                    return null
-                }
-
-                val rowBytesLong = width.toLong() * 6L
-                if (rowBytesLong > Int.MAX_VALUE) return null
-
-                val sample = max(
-                    1,
-                    ceil(
-                        max(width.toDouble(), height.toDouble()) /
-                            maxDimension
-                    ).toInt()
-                )
-
-                val previewWidth = (width + sample - 1) / sample
-                val previewHeight = (height + sample - 1) / sample
-
+            // Pass 2: render the stretched preview. Original 16-bit data is untouched.
+            BufferedInputStream(FileInputStream(file)).use { input ->
+                val header = readHeader(input) ?: return null
+                val sample = max(1, ceil(
+                    max(header.width.toDouble(), header.height.toDouble()) / maxDimension
+                ).toInt())
+                val previewWidth = (header.width + sample - 1) / sample
+                val previewHeight = (header.height + sample - 1) / sample
                 val bitmap = Bitmap.createBitmap(
-                    previewWidth,
-                    previewHeight,
-                    Bitmap.Config.ARGB_8888
+                    previewWidth, previewHeight, Bitmap.Config.ARGB_8888
                 )
-
-                val sourceRow = ByteArray(rowBytesLong.toInt())
+                val sourceRow = ByteArray(header.width * 6)
                 val outputRow = IntArray(previewWidth)
-
                 var outputY = 0
 
-                for (y in 0 until height) {
-                    var offset = 0
-
-                    while (offset < sourceRow.size) {
-                        val count = input.read(
-                            sourceRow,
-                            offset,
-                            sourceRow.size - offset
-                        )
-
-                        if (count <= 0) {
-                            bitmap.recycle()
-                            return null
-                        }
-
-                        offset += count
+                for (y in 0 until header.height) {
+                    if (!readRow(input, sourceRow)) {
+                        bitmap.recycle()
+                        return null
                     }
-
                     if (y % sample != 0) continue
 
                     var outputX = 0
                     var x = 0
-
-                    while (x < width && outputX < previewWidth) {
-                        val pixelOffset = x * 6
-
-                        fun read16(index: Int): Int {
-                            val high = sourceRow[index].toInt() and 0xFF
-                            val low = sourceRow[index + 1].toInt() and 0xFF
-                            return (high shl 8) or low
+                    while (x < header.width && outputX < previewWidth) {
+                        val p = x * 6
+                        fun read16(offset: Int): Int {
+                            val hi = sourceRow[offset].toInt() and 0xFF
+                            val lo = sourceRow[offset + 1].toInt() and 0xFF
+                            return (hi shl 8) or lo
                         }
-
-                        // Keep the scientific 16-bit FITS/TIFF data untouched;
-                        // apply a small display-only exposure reduction to the preview.
-                        // This prevents the on-screen stack preview from looking washed out.
-                        fun displayChannel(index: Int): Int {
-                            val linear = read16(index).toDouble() / maxValue
-                            val compensated = (linear * 0.94).coerceIn(0.0, 1.0)
-                            return (compensated * 255.0).toInt().coerceIn(0, 255)
-                        }
-                        val red = displayChannel(pixelOffset)
-                        val green = displayChannel(pixelOffset + 2)
-                        val blue = displayChannel(pixelOffset + 4)
-
-                        outputRow[outputX] =
-                            (0xFF shl 24) or
-                            (red shl 16) or
-                            (green shl 8) or
-                            blue
-
+                        val red = display(read16(p))
+                        val green = display(read16(p + 2))
+                        val blue = display(read16(p + 4))
+                        outputRow[outputX] = (0xFF shl 24) or
+                            (red shl 16) or (green shl 8) or blue
                         outputX++
                         x += sample
                     }
-
-                    bitmap.setPixels(
-                        outputRow,
-                        0,
-                        previewWidth,
-                        0,
-                        outputY,
-                        previewWidth,
-                        1
-                    )
-
+                    bitmap.setPixels(outputRow, 0, previewWidth, 0, outputY,
+                        previewWidth, 1)
                     outputY++
                 }
-
                 bitmap
             }
         } catch (_: Exception) {
