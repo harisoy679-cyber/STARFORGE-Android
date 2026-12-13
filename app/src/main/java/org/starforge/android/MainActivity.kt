@@ -16,6 +16,7 @@ import android.widget.Button
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
+import android.widget.SeekBar
 import android.widget.Spinner
 import android.widget.TextView
 import android.widget.Toast
@@ -52,6 +53,9 @@ class MainActivity : Activity() {
     private val requestGraXpertModel = 7403
     private val requestGraXpertImage = 7404
     private val requestStarNetModel = 7405
+    private val requestEditorLayer = 7406
+    private val editorLayers = mutableListOf<String>()
+    private lateinit var editorLayerList: LinearLayout
     private lateinit var starNetModelStatus: TextView
     private lateinit var graXpertImageStatus: TextView
     private lateinit var graXpertModelStatus: TextView
@@ -594,6 +598,96 @@ class MainActivity : Activity() {
         }, margin(0, 7, 0, 0))
         starNetCard.addView(label("Starless inference and star-layer reconstruction are not enabled until the exact model's input/output pipeline is verified.", 10f, Color.rgb(210, 174, 125), false), margin(0, 8, 0, 0))
         backgroundPage.addView(starNetCard, margin(0, 0, 0, 12))
+
+        // Lightroom-inspired basic controls and Photoshop-style layer workspace.
+        val editorTabs = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+        }
+        val basicPanel = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val layersPanel = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; visibility = android.view.View.GONE }
+        val basicTab = actionButton("BASIC EDITING", Color.rgb(57, 62, 91))
+        val layersTab = actionButton("LAYERS", Color.rgb(39, 42, 51))
+        basicTab.setOnClickListener {
+            basicPanel.visibility = android.view.View.VISIBLE
+            layersPanel.visibility = android.view.View.GONE
+            basicTab.setBackgroundColor(Color.rgb(57, 62, 91))
+            layersTab.setBackgroundColor(Color.rgb(39, 42, 51))
+        }
+        layersTab.setOnClickListener {
+            basicPanel.visibility = android.view.View.GONE
+            layersPanel.visibility = android.view.View.VISIBLE
+            basicTab.setBackgroundColor(Color.rgb(39, 42, 51))
+            layersTab.setBackgroundColor(Color.rgb(57, 62, 91))
+        }
+        editorTabs.addView(basicTab, LinearLayout.LayoutParams(0, dp(44), 1f).apply { marginEnd = dp(5) })
+        editorTabs.addView(layersTab, LinearLayout.LayoutParams(0, dp(44), 1f).apply { marginStart = dp(5) })
+        backgroundPage.addView(editorTabs, margin(0, 0, 0, 10))
+
+        val toneCard = card()
+        toneCard.addView(label("LIGHT & TONE", 10f, accent, true))
+        fun addEditSlider(parent: LinearLayout, title: String, initial: Int = 50) {
+            val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+            val value = label(initial.toString(), 10f, muted, false)
+            row.addView(label(title, 11f, white, false), LinearLayout.LayoutParams(0, -2, 1f))
+            row.addView(value)
+            parent.addView(row, margin(0, 9, 0, 0))
+            val seek = SeekBar(this).apply {
+                max = 100
+                progress = initial
+                setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                    override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) { value.text = (progress - 50).toString() }
+                    override fun onStartTrackingTouch(seekBar: SeekBar?) {}
+                    override fun onStopTrackingTouch(seekBar: SeekBar?) {}
+                })
+            }
+            parent.addView(seek, margin(0, 0, 0, 2))
+        }
+        listOf("Exposure", "Contrast", "Highlights", "Shadows", "Whites", "Blacks").forEach { addEditSlider(toneCard, it) }
+        basicPanel.addView(toneCard, margin(0, 0, 0, 10))
+        val colorCard = card()
+        colorCard.addView(label("COLOR", 10f, accent, true))
+        listOf("Temperature", "Tint", "Saturation", "Vibrance").forEach { addEditSlider(colorCard, it) }
+        basicPanel.addView(colorCard, margin(0, 0, 0, 10))
+        val detailCard = card()
+        detailCard.addView(label("DETAIL & EFFECTS", 10f, accent, true))
+        listOf("Clarity", "Dehaze", "Sharpening", "Noise Reduction").forEach { addEditSlider(detailCard, it) }
+        basicPanel.addView(detailCard, margin(0, 0, 0, 10))
+        basicPanel.addView(label("Adjustment controls are present; image-rendering pipeline is not connected yet.", 10f, Color.rgb(210, 174, 125), false))
+        backgroundPage.addView(basicPanel)
+
+        val layerCard = card()
+        layerCard.addView(label("LAYER STACK", 10f, accent, true))
+        layerCard.addView(label("Build a non-destructive layer workflow with visibility, opacity, blend modes and masks.", 11f, muted, false), margin(0, 6, 0, 0))
+        editorLayerList = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        editorLayerList.addView(label("No additional layers", 11f, muted, false), margin(0, 10, 0, 0))
+        layerCard.addView(editorLayerList)
+        layerCard.addView(actionButton("＋ ADD IMAGE LAYER", Color.rgb(45, 48, 57)).apply {
+            setOnClickListener {
+                val pick = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                    addCategory(Intent.CATEGORY_OPENABLE)
+                    type = "image/*"
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
+                }
+                startActivityForResult(pick, requestEditorLayer)
+            }
+        }, margin(0, 12, 0, 0))
+        val opacityCard = card()
+        opacityCard.addView(label("LAYER OPACITY", 10f, accent, true))
+        addEditSlider(opacityCard, "Opacity")
+        layerCard.addView(opacityCard, margin(0, 10, 0, 0))
+        val blendCard = card()
+        blendCard.addView(label("BLEND MODE", 10f, accent, true))
+        val blendSpinner = Spinner(this).apply {
+            adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_item, listOf("Normal", "Screen", "Multiply", "Lighten", "Darken", "Overlay", "Soft Light", "Add")).also {
+                it.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
+            }
+        }
+        blendCard.addView(blendSpinner, margin(0, 6, 0, 0))
+        blendCard.addView(label("Blend and mask compositing will activate when the layer renderer is integrated.", 10f, Color.rgb(210, 174, 125), false), margin(0, 6, 0, 0))
+        layerCard.addView(blendCard, margin(0, 10, 0, 0))
+        layersPanel.addView(layerCard)
+        backgroundPage.addView(layersPanel)
 
         val bgEngine = card()
         bgEngine.addView(label("BACKGROUND EXTRACTION ENGINE", 10f, accent, true))
@@ -1206,6 +1300,33 @@ class MainActivity : Activity() {
                 graXpertImageStatus.text = displayName(uri)
             } catch (error: Exception) {
                 graXpertImageStatus.text = "Unable to open image: " + (error.message ?: "unknown error")
+            }
+            return
+        }
+
+        if (requestCode == requestEditorLayer) {
+            if (resultCode != RESULT_OK || data?.data == null) return
+            try {
+                val uri = data.data!!
+                val flags = data.flags and Intent.FLAG_GRANT_READ_URI_PERMISSION
+                if (flags != 0) contentResolver.takePersistableUriPermission(uri, flags)
+                editorLayers.add(displayName(uri))
+                editorLayerList.removeAllViews()
+                editorLayers.forEachIndexed { index, name ->
+                    val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+                    row.addView(label("▧  $name", 11f, white, false), LinearLayout.LayoutParams(0, -2, 1f))
+                    row.addView(actionButton("REMOVE", Color.rgb(65, 43, 48)).apply {
+                        setOnClickListener {
+                            editorLayers.removeAt(index)
+                            editorLayerList.removeAllViews()
+                            if (editorLayers.isEmpty()) editorLayerList.addView(label("No additional layers", 11f, muted, false))
+                            else editorLayers.forEach { layer -> editorLayerList.addView(label("▧  $layer", 11f, white, false), margin(0, 8, 0, 0)) }
+                        }
+                    })
+                    editorLayerList.addView(row, margin(0, 8, 0, 0))
+                }
+            } catch (error: Exception) {
+                Toast.makeText(this, "Layer import failed: " + (error.message ?: "unknown error"), Toast.LENGTH_LONG).show()
             }
             return
         }
