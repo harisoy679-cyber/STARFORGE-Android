@@ -5,6 +5,7 @@
 #include "stacking_engine16.h"
 #include "streamutil16.h"
 #include "warp_rgb16.h"
+#include "starforge_core.h"
 
 #include <algorithm>
 #include <array>
@@ -126,287 +127,59 @@ static jstring makeResult16(
 extern "C"
 JNIEXPORT jstring JNICALL
 Java_org_starforge_android_NativeBridge_stackRgbPpm16Files(
-    JNIEnv* env,
-    jobject,
-    jobjectArray inputPaths,
-    jstring outputPath,
-    jint method
+    JNIEnv* env, jobject, jobjectArray inputPaths, jstring outputPath, jint method
 ) {
-    if (inputPaths == nullptr || outputPath == nullptr) {
-        return makeResult16(env, "ERROR|Invalid input");
-    }
-
-    const jsize frameCount = env->GetArrayLength(inputPaths);
-
-    if (frameCount < 2) {
-        return makeResult16(env, "ERROR|At least two frames required");
-    }
-
-    if (method < 0 || method > 4) {
-        return makeResult16(env, "ERROR|Invalid stacking method");
-    }
-
-    const char* outputChars =
-        env->GetStringUTFChars(outputPath, nullptr);
-
-    if (outputChars == nullptr) {
-        return makeResult16(env, "ERROR|Cannot read output path");
-    }
-
-    const std::string outputFile(outputChars);
-    env->ReleaseStringUTFChars(outputPath, outputChars);
-
+    if (inputPaths == nullptr || outputPath == nullptr) return makeResult16(env, "ERROR|Invalid input");
+    const jsize count = env->GetArrayLength(inputPaths);
+    if (count < 2) return makeResult16(env, "ERROR|At least two frames required");
+    if (method < 0 || method > 4) return makeResult16(env, "ERROR|Invalid stacking method");
+    const char* outChars = env->GetStringUTFChars(outputPath, nullptr);
+    if (!outChars) return makeResult16(env, "ERROR|Cannot read output path");
+    const std::string output(outChars);
+    env->ReleaseStringUTFChars(outputPath, outChars);
     try {
-        std::vector<Ppm16Stream> images(
-            static_cast<std::size_t>(frameCount)
-        );
-        std::vector<std::string> inputFiles;
-        inputFiles.reserve(static_cast<std::size_t>(frameCount));
-
-        for (jsize i = 0; i < frameCount; ++i) {
-            auto pathObject = static_cast<jstring>(
-                env->GetObjectArrayElement(inputPaths, i)
-            );
-
-            if (pathObject == nullptr) {
-                return makeResult16(env, "ERROR|Empty input path");
+        std::vector<std::string> ownedPaths;
+        ownedPaths.reserve(static_cast<std::size_t>(count));
+        for (jsize i = 0; i < count; ++i) {
+            auto item = static_cast<jstring>(env->GetObjectArrayElement(inputPaths, i));
+            if (!item) return makeResult16(env, "ERROR|Empty input path");
+            const char* chars = env->GetStringUTFChars(item, nullptr);
+            if (!chars) { env->DeleteLocalRef(item); return makeResult16(env, "ERROR|Cannot read input path"); }
+            ownedPaths.emplace_back(chars);
+            env->ReleaseStringUTFChars(item, chars);
+            env->DeleteLocalRef(item);
+        }
+        Ppm16Stream first;
+        if (!openPpm16(ownedPaths.front(), first)) return makeResult16(env, "ERROR|Cannot open first PPM16 frame");
+        const auto width = first.width;
+        const auto height = first.height;
+        first.file.close();
+        std::vector<const char*> pathPointers;
+        pathPointers.reserve(ownedPaths.size());
+        for (const auto& p : ownedPaths) pathPointers.push_back(p.c_str());
+        const int status = sf_stack_rgb16_ppm_files(pathPointers.data(), pathPointers.size(), output.c_str(), method);
+        if (status != 0) {
+            const char* reason = "Unknown Rust streaming error";
+            switch (status) {
+                case 1: reason = "Invalid streaming stack arguments"; break;
+                case 2: reason = "Input PPM16 is unreadable, invalid, or dimensions differ"; break;
+                case 3: reason = "Cannot create or write PPM16 output"; break;
+                case 4: reason = "Rust 16-bit stacking kernel failed"; break;
+                case 5: reason = "Cannot atomically publish completed output"; break;
             }
-
-            const char* pathChars =
-                env->GetStringUTFChars(pathObject, nullptr);
-
-            if (pathChars == nullptr) {
-                env->DeleteLocalRef(pathObject);
-                return makeResult16(env, "ERROR|Cannot read input path");
-            }
-
-            const std::string path(pathChars);
-            inputFiles.push_back(path);
-
-            env->ReleaseStringUTFChars(pathObject, pathChars);
-            env->DeleteLocalRef(pathObject);
-
-            // Open only one frame at a time while validating headers.
-            // Keeping every input descriptor open causes EMFILE on Android
-            // when users stack hundreds or thousands of images.
-            auto& metadata = images[static_cast<std::size_t>(i)];
-            if (!openPpm16(path, metadata)) {
-                return makeResult16(
-                    env,
-                    "ERROR|Cannot open PPM16 frame " +
-                    std::to_string(i + 1)
-                );
-            }
-
-            if (i > 0 &&
-                (metadata.width != images[0].width ||
-                 metadata.height != images[0].height)) {
-                metadata.file.close();
-                return makeResult16(
-                    env,
-                    "ERROR|PPM16 frame dimensions do not match"
-                );
-            }
-            metadata.file.close();
+            return makeResult16(env, std::string("ERROR|") + reason);
         }
-
-        const std::size_t width = images[0].width;
-        const std::size_t height = images[0].height;
-
-        if (width > std::numeric_limits<std::size_t>::max() / 3) {
-            return makeResult16(env, "ERROR|Image width too large");
-        }
-
-        const std::size_t samplesPerRow = width * 3;
-
-        if (samplesPerRow >
-            std::numeric_limits<std::size_t>::max() / 2) {
-            return makeResult16(env, "ERROR|Image row too large");
-        }
-
-        const std::size_t rowBytes = samplesPerRow * 2;
-
-        if (rowBytes > static_cast<std::size_t>(
-                std::numeric_limits<std::streamsize>::max())) {
-            return makeResult16(env, "ERROR|Image row too large");
-        }
-
-        // Bound the complete scratch footprint for robust methods. Each input
-        // row currently occupies both an encoded byte buffer and a uint16 buffer.
-        // Account for BOTH allocations (4 bytes per source byte) so frame count
-        // cannot silently multiply RAM beyond the 64 MiB working-set budget.
-        constexpr std::size_t scratchBudgetBytes = 64U * 1024U * 1024U;
-        constexpr std::size_t maxBandRows = 256;
-        const std::size_t frameTotal = static_cast<std::size_t>(frameCount);
-        if (rowBytes > std::numeric_limits<std::size_t>::max() / 8U) {
-            return makeResult16(env, "ERROR|Image band memory estimate overflow");
-        }
-        const std::size_t averageRows = std::max<std::size_t>(1U,
-            std::min(maxBandRows, scratchBudgetBytes / (rowBytes * 6U)));
-        if (frameTotal > std::numeric_limits<std::size_t>::max() / 12U) {
-            return makeResult16(env, "ERROR|Frame count memory estimate overflow");
-        }
-        // Only decoded uint16 samples are retained per frame (6 bytes/pixel).
-        // Encoded PPM bytes are streamed through one shared scratch buffer.
-        // Per tile pixel, each frame retains 6 bytes of decoded RGB16.
-        // Three shared buffers (encoded input, uint16 output, encoded output)
-        // add another 18 bytes/pixel. Include them in the budget; omitting these
-        // buffers made the actual peak exceed the advertised 64 MiB on large stacks.
-        const std::size_t robustBytesPerPixel = (frameTotal + 3U) * 6U;
-        const std::size_t robustTilePixels = std::max<std::size_t>(
-            1U, (scratchBudgetBytes * 3U / 4U) / robustBytesPerPixel);
-        const std::size_t bandRows = averageRows;
-        const std::size_t bandBytes = rowBytes * bandRows;
-        const std::size_t bandSamples = samplesPerRow * bandRows;
-
-        // Average integration is associative. Stream each source frame through
-        // one reusable band buffer and 64-bit accumulators instead of retaining
-        // two full band buffers per input. This keeps RAM nearly independent of
-        // frame count and avoids holding hundreds of file descriptors open.
-        if (method == 0) {
-            for (auto& image : images) image.file.close();
-            std::vector<unsigned char> frameBytes(bandBytes);
-            std::vector<std::uint64_t> sums(bandSamples);
-            std::vector<unsigned char> outputBytes(bandBytes);
-            std::ofstream output(outputFile, std::ios::binary | std::ios::trunc);
-            if (!output.is_open()) return makeResult16(env, "ERROR|Cannot create output file");
-            output << "P6\n" << width << " " << height << "\n65535\n";
-            for (std::size_t y = 0; y < height; y += bandRows) {
-                const std::size_t rowsThisBand = std::min(bandRows, height - y);
-                const std::size_t bytesThisBand = rowBytes * rowsThisBand;
-                const std::size_t samplesThisBand = samplesPerRow * rowsThisBand;
-                std::fill(sums.begin(), sums.begin() + samplesThisBand, 0ULL);
-                for (std::size_t frame = 0; frame < frameTotal; ++frame) {
-                    std::ifstream input(inputFiles[frame], std::ios::binary);
-                    if (!input.is_open()) {
-                        output.close(); std::remove(outputFile.c_str());
-                        return makeResult16(env, "ERROR|Cannot reopen frame " + std::to_string(frame + 1));
-                    }
-                    input.seekg(images[frame].dataOffset + static_cast<std::streamoff>(y * rowBytes));
-                    if (!input.read(reinterpret_cast<char*>(frameBytes.data()),
-                                    static_cast<std::streamsize>(bytesThisBand))) {
-                        output.close(); std::remove(outputFile.c_str());
-                        return makeResult16(env, "ERROR|Incomplete data in frame " + std::to_string(frame + 1));
-                    }
-                    for (std::size_t sample = 0; sample < samplesThisBand; ++sample) {
-                        const std::size_t offset = sample * 2;
-                        const std::uint16_t value = static_cast<std::uint16_t>(
-                            (static_cast<unsigned int>(frameBytes[offset]) << 8) |
-                            static_cast<unsigned int>(frameBytes[offset + 1]));
-                        sums[sample] += value;
-                    }
-                }
-                for (std::size_t sample = 0; sample < samplesThisBand; ++sample) {
-                    const std::uint16_t value = static_cast<std::uint16_t>(
-                        (sums[sample] + frameTotal / 2U) / frameTotal);
-                    outputBytes[sample * 2] = static_cast<unsigned char>(value >> 8);
-                    outputBytes[sample * 2 + 1] = static_cast<unsigned char>(value & 0xFF);
-                }
-                output.write(reinterpret_cast<const char*>(outputBytes.data()),
-                             static_cast<std::streamsize>(bytesThisBand));
-                if (!output) {
-                    output.close(); std::remove(outputFile.c_str());
-                    return makeResult16(env, "ERROR|Failed writing streamed average band");
-                }
-                // This band has consumed the corresponding range from every input.
-                starforge::dropFileCaches(inputFiles);
-            }
-            output.close();
-            starforge::dropFileCache(outputFile, true);
-            starforge::releaseFreedMemory();
-            if (!output) {
-                std::remove(outputFile.c_str());
-                return makeResult16(env, "ERROR|Failed closing streamed average output");
-            }
-            return makeResult16(env, "OK|" + std::to_string(width) + "|" +
-                                std::to_string(height) + "|" + outputFile);
-        }
-
-        // Bounded 2D tiles keep robust-mode scratch memory under 64 MiB,
-        // including cases where a single full-width row is too large.
-        for (auto& image : images) image.file.close();
-        std::vector<std::vector<std::uint16_t>> bandBuffers(frameTotal);
-        std::vector<const std::uint16_t*> bandPointers(frameTotal);
-        const std::size_t tileWidth = std::min(width, robustTilePixels);
-        const std::size_t tileHeight = std::max<std::size_t>(
-            1U, std::min(height, robustTilePixels / tileWidth));
-        const std::size_t tileCapacity = tileWidth * tileHeight;
-        const std::size_t tileSamplesCapacity = tileCapacity * 3U;
-        const std::size_t tileBytesCapacity = tileSamplesCapacity * 2U;
-        // One encoded input buffer is reused for every frame, rather than
-        // allocating an additional full tile for each input frame.
-        std::vector<unsigned char> frameBytes(tileBytesCapacity);
-        for (std::size_t i=0;i<frameTotal;++i) {
-            bandBuffers[i].resize(tileSamplesCapacity);
-        }
-        std::vector<std::uint16_t> outputBand(tileSamplesCapacity);
-        std::vector<unsigned char> outputBytes(tileBytesCapacity);
-        std::ofstream output(outputFile,std::ios::binary|std::ios::trunc);
-        if(!output.is_open()) return makeResult16(env,"ERROR|Cannot create output file");
-        output<<"P6\n"<<width<<" "<<height<<"\n65535\n";
-        if(!output){output.close();std::remove(outputFile.c_str());return makeResult16(env,"ERROR|Cannot write output header");}
-        const std::streampos pixelOffset=output.tellp();
-        if(pixelOffset<0){output.close();std::remove(outputFile.c_str());return makeResult16(env,"ERROR|Cannot determine output offset");}
-
-        for(std::size_t y=0;y<height;y+=tileHeight) {
-            const std::size_t rows=std::min(tileHeight,height-y);
-            for(std::size_t x=0;x<width;x+=tileWidth) {
-                const std::size_t cols=std::min(tileWidth,width-x);
-                const std::size_t pixels=cols*rows, samplesCount=pixels*3U;
-                const std::size_t tileBytes=samplesCount*2U;
-                for(std::size_t frame=0;frame<frameTotal;++frame) {
-                    auto& bytes=frameBytes; auto& samples=bandBuffers[frame];
-                    std::ifstream input(inputFiles[frame],std::ios::binary);
-                    if(!input.is_open()){output.close();std::remove(outputFile.c_str());return makeResult16(env,"ERROR|Cannot reopen frame "+std::to_string(frame+1));}
-                    bool ok=true;
-                    const std::size_t rowTileBytes=cols*6U;
-                    if (x == 0 && cols == width) {
-                        // Full-width bands are contiguous on disk. Read them in
-                        // one operation instead of seeking once for every row.
-                        const std::size_t offset=y*rowBytes;
-                        input.seekg(images[frame].dataOffset+static_cast<std::streamoff>(offset));
-                        ok=input.read(reinterpret_cast<char*>(bytes.data()),
-                                      static_cast<std::streamsize>(tileBytes)).good();
-                    } else {
-                        for(std::size_t row=0;row<rows;++row) {
-                            const std::size_t offset=(y+row)*rowBytes+x*6U;
-                            input.seekg(images[frame].dataOffset+static_cast<std::streamoff>(offset));
-                            if(!input.read(reinterpret_cast<char*>(bytes.data()+row*rowTileBytes),
-                                           static_cast<std::streamsize>(rowTileBytes))){ok=false;break;}
-                        }
-                    }
-                    if(!ok){output.close();std::remove(outputFile.c_str());return makeResult16(env,"ERROR|Incomplete PPM16 data in frame "+std::to_string(frame+1));}
-                    for(std::size_t k=0;k<samplesCount;++k){const std::size_t q=k*2U;samples[k]=static_cast<std::uint16_t>((static_cast<unsigned>(bytes[q])<<8)|bytes[q+1]);}
-                    bandPointers[frame]=samples.data();
-                }
-                if(!starforge::stackRgbFrames16(bandPointers,pixels,method,outputBand.data())){output.close();std::remove(outputFile.c_str());return makeResult16(env,"ERROR|16-bit tiled stacking failed");}
-                for(std::size_t k=0;k<samplesCount;++k){const auto v=outputBand[k];outputBytes[k*2U]=static_cast<unsigned char>(v>>8);outputBytes[k*2U+1U]=static_cast<unsigned char>(v&255U);}
-                const std::size_t rowTileBytes=cols*6U;
-                for(std::size_t row=0;row<rows;++row) {
-                    const std::size_t offset=(y+row)*rowBytes+x*6U;
-                    output.seekp(pixelOffset+static_cast<std::streamoff>(offset));
-                    output.write(reinterpret_cast<const char*>(outputBytes.data()+row*rowTileBytes),static_cast<std::streamsize>(rowTileBytes));
-                    if(!output){output.close();std::remove(outputFile.c_str());return makeResult16(env,"ERROR|Failed writing PPM16 tile");}
-                }
-            }
-            // All horizontal tiles for this row band have now consumed the input.
-            starforge::dropFileCaches(inputFiles);
-        }
-        output.close();
-        starforge::dropFileCache(outputFile, true);
-        starforge::releaseFreedMemory();
-        if(!output){std::remove(outputFile.c_str());return makeResult16(env,"ERROR|Failed closing PPM16 output");}
-        return makeResult16(env,"OK|"+std::to_string(width)+"|"+std::to_string(height)+"|"+outputFile);
-
+        return makeResult16(env, "OK|" + std::to_string(width) + "|" +
+            std::to_string(height) + "|" + output);
     } catch (const std::bad_alloc&) {
-        std::remove(outputFile.c_str());
-        return makeResult16(env, "ERROR|Memori native tidak cukup untuk tile stacking ini");
-    } catch (const std::exception& error) {
-        std::remove(outputFile.c_str());
-        return makeResult16(env, std::string("ERROR|Native stacking: ") + error.what());
+        std::remove((output + ".part").c_str());
+        return makeResult16(env, "ERROR|Memori tidak cukup untuk streaming stack");
+    } catch (const std::exception& e) {
+        std::remove((output + ".part").c_str());
+        return makeResult16(env, std::string("ERROR|Rust streaming bridge: ") + e.what());
     } catch (...) {
-        std::remove(outputFile.c_str());
-        return makeResult16(env, "ERROR|Unexpected 16-bit stacking error");
+        std::remove((output + ".part").c_str());
+        return makeResult16(env, "ERROR|Unexpected Rust streaming bridge failure");
     }
 }
 
