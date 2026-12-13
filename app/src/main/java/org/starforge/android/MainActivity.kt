@@ -600,6 +600,7 @@ class MainActivity : Activity() {
                     }
                     val fitsPath = Regex("""FITS:([^|]+)""").find(result)?.groupValues?.getOrNull(1)
                     val tiffPath = Regex("""TIFF:([^|]+)""").find(result)?.groupValues?.getOrNull(1)
+                    val galleryStatus = Regex("""GALLERY:([^|]+)""").find(result)?.groupValues?.getOrNull(1)
                     // The processing files intentionally live in app cache. Publish the
                     // user-facing exports automatically so they are actually visible in
                     // Pictures/STARFORGE without requiring a second manual save step.
@@ -635,6 +636,16 @@ class MainActivity : Activity() {
                                         if (isNotEmpty()) append("\\n")
                                         append("Gagal: ")
                                         append(failures.joinToString("; "))
+                                    }
+                                    if (!galleryStatus.isNullOrBlank()) {
+                                        if (isNotEmpty()) append("\\n")
+                                        append(
+                                            if (galleryStatus.startsWith("SAVED:")) {
+                                                "JPEG Galeri tersimpan • Pictures/STARFORGE"
+                                            } else {
+                                                "JPEG Galeri gagal: " + galleryStatus.removePrefix("ERROR:")
+                                            }
+                                        )
                                     }
                                 }
                                 inspectionStatus.text = message
