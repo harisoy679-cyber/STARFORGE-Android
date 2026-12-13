@@ -226,4 +226,51 @@ bool stackRgbFrames16(
     return true;
 }
 
+
+bool stackRgbFrames16Masked(
+    const std::vector<const std::uint16_t*>& frames,
+    const std::vector<const std::uint8_t*>& masks,
+    std::size_t pixelCount,
+    int method,
+    std::uint16_t* output
+) {
+    if (frames.size() < 2 || masks.size() != frames.size() ||
+        pixelCount == 0 || output == nullptr || method < 0 || method > 4) return false;
+    for (std::size_t i = 0; i < frames.size(); ++i)
+        if (frames[i] == nullptr || masks[i] == nullptr) return false;
+
+    parallelPixels(pixelCount, [&](std::size_t begin, std::size_t end) {
+        std::vector<std::uint16_t> samples, work, filtered;
+        std::vector<std::uint32_t> deviations;
+        samples.reserve(frames.size());
+        work.reserve(frames.size());
+        filtered.reserve(frames.size());
+        deviations.reserve(frames.size());
+        for (std::size_t pixel = begin; pixel < end; ++pixel) {
+            samples.clear();
+            for (std::size_t frame = 0; frame < frames.size(); ++frame)
+                if (masks[frame][pixel] != 0) samples.push_back(0);
+            if (samples.empty()) {
+                output[pixel * 3] = output[pixel * 3 + 1] = output[pixel * 3 + 2] = 0;
+                continue;
+            }
+            for (std::size_t channel = 0; channel < 3; ++channel) {
+                samples.clear();
+                for (std::size_t frame = 0; frame < frames.size(); ++frame)
+                    if (masks[frame][pixel] != 0)
+                        samples.push_back(frames[frame][pixel * 3 + channel]);
+                double result = 0.0;
+                if (method == 0) result = average16(samples);
+                else if (method == 1) result = static_cast<double>(medianTwice(samples)) * 0.5;
+                else if (method == 2) result = sigma16(samples, work, deviations, filtered);
+                else if (method == 3) result = kappaSigma16(samples, work, filtered);
+                else result = medianKappaSigma16(samples, work, deviations, filtered);
+                output[pixel * 3 + channel] = static_cast<std::uint16_t>(
+                    std::round(std::clamp(result, 0.0, 65535.0)));
+            }
+        }
+    });
+    return true;
+}
+
 } // namespace starforge
