@@ -240,7 +240,7 @@ Java_org_starforge_android_NativeBridge_stackRgbPpm16Files(
         }
         const std::size_t robustBytesPerPixel = frameTotal * 12U;
         const std::size_t robustTilePixels = std::max<std::size_t>(
-            1U, scratchBudgetBytes / robustBytesPerPixel);
+            1U, (scratchBudgetBytes * 3U / 4U) / robustBytesPerPixel);
         const std::size_t bandRows = averageRows;
         const std::size_t bandBytes = rowBytes * bandRows;
         const std::size_t bandSamples = samplesPerRow * bandRows;
