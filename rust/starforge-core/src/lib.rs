@@ -86,6 +86,63 @@ pub unsafe extern "C" fn sf_composite_layers(
     }
 }
 
+
+/// Tile-bounded C ABI extraction. tile_samples is the maximum number of f32
+/// samples processed per iteration and must be a multiple of three.
+/// No frame-sized temporary allocation is performed.
+#[no_mangle]
+pub unsafe extern "C" fn sf_extract_star_layer_tiled(
+    original: *const f32, starless: *const f32, stars_out: *mut f32,
+    sample_count: usize, tile_samples: usize,
+) -> i32 {
+    if original.is_null() || starless.is_null() || stars_out.is_null()
+        || !valid_rgb_len(sample_count) || !valid_rgb_len(tile_samples) {
+        return INVALID_ARGUMENT;
+    }
+    // SAFETY: caller guarantees valid buffers for sample_count samples and
+    // non-overlapping output. Each iteration borrows only one bounded tile.
+    let src = unsafe { std::slice::from_raw_parts(original, sample_count) };
+    let base = unsafe { std::slice::from_raw_parts(starless, sample_count) };
+    let out = unsafe { std::slice::from_raw_parts_mut(stars_out, sample_count) };
+    for start in (0..sample_count).step_by(tile_samples) {
+        let end = (start + tile_samples).min(sample_count);
+        if let Err(_) = extract_star_layer(&src[start..end], &base[start..end], &mut out[start..end]) {
+            return if src[start..end].iter().chain(base[start..end].iter()).any(|v| !v.is_finite()) {
+                INVALID_VALUE
+            } else { INVALID_ARGUMENT };
+        }
+    }
+    OK
+}
+
+/// Tile-bounded C ABI compositor. All inputs and output are interleaved
+/// linear-light RGB32F. The caller owns storage; no full-frame copy is made.
+#[no_mangle]
+pub unsafe extern "C" fn sf_composite_layers_tiled(
+    starless: *const f32, stars: *const f32, opacity: f32, output: *mut f32,
+    sample_count: usize, tile_samples: usize,
+) -> i32 {
+    if starless.is_null() || stars.is_null() || output.is_null()
+        || !valid_rgb_len(sample_count) || !valid_rgb_len(tile_samples) {
+        return INVALID_ARGUMENT;
+    }
+    if !opacity.is_finite() { return INVALID_VALUE; }
+    // SAFETY: caller guarantees valid buffers for sample_count samples and
+    // non-overlapping output. Each iteration borrows only one bounded tile.
+    let base = unsafe { std::slice::from_raw_parts(starless, sample_count) };
+    let star = unsafe { std::slice::from_raw_parts(stars, sample_count) };
+    let out = unsafe { std::slice::from_raw_parts_mut(output, sample_count) };
+    for start in (0..sample_count).step_by(tile_samples) {
+        let end = (start + tile_samples).min(sample_count);
+        if let Err(_) = composite_layers(&base[start..end], &star[start..end], opacity, &mut out[start..end]) {
+            return if base[start..end].iter().chain(star[start..end].iter()).any(|v| !v.is_finite()) {
+                INVALID_VALUE
+            } else { INVALID_ARGUMENT };
+        }
+    }
+    OK
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -114,6 +171,33 @@ mod tests {
         for (actual, expected) in output.iter().zip(expected) {
             assert!((actual - expected).abs() <= 1.0e-6, "expected {expected}, got {actual}");
         }
+    }
+
+    #[test]
+    fn tiled_kernels_match_whole_buffer_and_handle_partial_final_tile() {
+        let original = [0.2, 0.4, 0.8, 0.05, 0.01, 0.3, 0.7, 0.6, 0.2];
+        let starless = [0.1, 0.35, 0.7, 0.08, 0.02, 0.1, 0.5, 0.5, 0.1];
+        let mut stars = [0.0; 9];
+        let mut tiled_stars = [0.0; 9];
+        extract_star_layer(&original, &starless, &mut stars).unwrap();
+        let status = unsafe { sf_extract_star_layer_tiled(original.as_ptr(), starless.as_ptr(), tiled_stars.as_mut_ptr(), 9, 6) };
+        assert_eq!(status, OK);
+        assert_eq!(tiled_stars, stars);
+
+        let mut expected = [0.0; 9];
+        let mut tiled = [0.0; 9];
+        composite_layers(&starless, &stars, 0.65, &mut expected).unwrap();
+        let status = unsafe { sf_composite_layers_tiled(starless.as_ptr(), stars.as_ptr(), 0.65, tiled.as_mut_ptr(), 9, 6) };
+        assert_eq!(status, OK);
+        assert_eq!(tiled, expected);
+    }
+
+    #[test]
+    fn tiled_kernels_reject_zero_or_non_rgb_tile_sizes() {
+        let src = [0.0; 6];
+        let mut out = [0.0; 6];
+        assert_eq!(unsafe { sf_composite_layers_tiled(src.as_ptr(), src.as_ptr(), 1.0, out.as_mut_ptr(), 6, 0) }, INVALID_ARGUMENT);
+        assert_eq!(unsafe { sf_composite_layers_tiled(src.as_ptr(), src.as_ptr(), 1.0, out.as_mut_ptr(), 6, 4) }, INVALID_ARGUMENT);
     }
 
     #[test]
