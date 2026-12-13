@@ -128,8 +128,8 @@ object Starforge16StackingWorkflow {
     ): String {
         if (lightFrames.size < 2) return "ERROR|Minimal dua frame LIGHT diperlukan"
         if (method !in 0..RgbStackingManager.METHOD_MEDIAN_KAPPA_SIGMA_CLIPPING) return "ERROR|Metode stacking tidak valid"
-        if (flatFrames.isNotEmpty() && biasFrames.isEmpty())
-            return "ERROR|Frame kalibrasi bersifat opsional, tetapi FLAT memerlukan BIAS. Kosongkan semua frame kalibrasi jika tidak digunakan."
+        // FLAT-only calibration is supported by the native engine: when no BIAS
+        // is supplied, the flat's own pedestal is retained. BIAS remains optional.
         val temporary = mutableListOf<File>()
         var failureMessage = ""
         fun convertAll(items: List<Uri>, label: String): List<File>? {
