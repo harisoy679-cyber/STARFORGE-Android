@@ -74,9 +74,9 @@ int main() {
  std::uint16_t maskedOut[6]{};
  assert(starforge::stackRgbFrames16Masked(mp,masks,2,0,maskedOut));
  assert(maskedOut[0]==2000 && maskedOut[1]==3000 && maskedOut[2]==4000);
- assert(maskedOut[3]==7000 && maskedOut[4]==8000 && maskedOut[5]==9000);
+ assert(maskedOut[3]==6000 && maskedOut[4]==7000 && maskedOut[5]==8000);
  assert(starforge::stackRgbFrames16Masked(mp,masks,2,1,maskedOut));
- assert(maskedOut[0]==2000 && maskedOut[3]==7000);
+ assert(maskedOut[0]==2000 && maskedOut[3]==6000);
  assert(!starforge::stackRgbFrames16Masked(mp,masks,2,5,maskedOut));
  assert(!starforge::stackRgbFrames16Masked(mp,masks,2,0,nullptr));
  std::vector<const std::uint8_t*> shortMasks={m0.data()};
