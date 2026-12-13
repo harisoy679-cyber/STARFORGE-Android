@@ -304,6 +304,33 @@ class MainActivity : Activity() {
             }
         }
         profile.addView(stackingMethodSpinner, margin(0, 7, 0, 0))
+
+        // DSS-style result framing modes with a small geometric preview per mode.
+        profile.addView(label("STACKING MODE", 10f, accent, true), margin(0, 16, 0, 5))
+        profile.addView(label("Pilih area keluaran setelah seluruh frame disejajarkan.", 10f, muted, false), margin(0, 0, 0, 8))
+        val modeRows = listOf(
+            Triple("Standard Mode", "Mengikuti bidang frame referensi. Area di luar frame referensi tidak dimasukkan.", StackModeDiagramView.Mode.STANDARD),
+            Triple("Mosaic Mode", "Menggabungkan cakupan seluruh frame untuk mempertahankan bidang pandang terluas.", StackModeDiagramView.Mode.MOSAIC),
+            Triple("Intersection Mode", "Memakai area irisan yang valid pada semua frame. Ini yang saat ini digunakan engine STARFORGE.", StackModeDiagramView.Mode.INTERSECTION),
+            Triple("Custom Rectangle", "Memungkinkan pengguna menentukan sendiri batas area hasil.", StackModeDiagramView.Mode.CUSTOM)
+        )
+        modeRows.forEach { item ->
+            val active = item.third == StackModeDiagramView.Mode.INTERSECTION
+            val modeRow = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(8), dp(8), dp(8), dp(8))
+                background = rounded(if (active) Color.rgb(43, 45, 57) else Color.rgb(30, 32, 40), 10)
+            }
+            modeRow.addView(StackModeDiagramView(this, item.third), LinearLayout.LayoutParams(dp(112), dp(76)))
+            val modeText = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+            modeText.addView(label(item.first, 12f, white, true))
+            modeText.addView(label(item.second, 9f, muted, false), margin(0, 3, 0, 0))
+            modeText.addView(label(if (active) "AKTIF · DIDUKUNG ENGINE" else "REFERENSI DSS · BELUM DIDUKUNG ENGINE", 8f, if (active) accent else Color.rgb(190, 150, 120), true), margin(0, 4, 0, 0))
+            modeRow.addView(modeText, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(9) })
+            profile.addView(modeRow, margin(0, 0, 0, 7))
+        }
+        profile.addView(label("Catatan: saat ini proses 16-bit memakai Intersection Mode otomatis. Mode lain ditampilkan sebagai panduan dan belum mengubah hasil stacking.", 9f, muted, false), margin(0, 2, 0, 0))
         profile.addView(label("CALIBRATION FRAMES", 10f, accent, true), margin(0, 14, 0, 5))
         profile.addView(label("DARK  ·  FLAT  ·  BIAS\nOptional; add matching frames in Frame Library.", 11f, muted, false))
         processPage.addView(profile, margin(0, 0, 0, 12))
