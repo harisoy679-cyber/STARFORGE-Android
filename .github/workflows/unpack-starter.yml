@@ -4,7 +4,7 @@ name: Build STARFORGE APK and Source ZIP
 
 on:
   push:
-    branches: [ main ]
+    branches: [ main, 'migration/**' ]
     paths:
       - "*.zip"
       - "app/**"
