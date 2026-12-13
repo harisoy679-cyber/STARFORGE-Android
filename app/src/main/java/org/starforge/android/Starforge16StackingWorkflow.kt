@@ -265,8 +265,10 @@ object Starforge16StackingWorkflow {
                     calibrated.add(target); temporary.add(target)
                     // Once calibration has been materialized, discard the
                     // uncalibrated full-resolution conversion immediately.
-                    light.delete()
-                    temporary.remove(light)
+                    if (!light.name.startsWith("starforge_raw16_cache_")) {
+                        light.delete()
+                        temporary.remove(light)
+                    }
                 }
                 calibrated
             }
