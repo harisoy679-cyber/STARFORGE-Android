@@ -36,11 +36,16 @@ object Raw16DemosaicManager {
             .joinToString("") { "%02x".format(it) }
     }
 
-    private fun trimCache(directory: File, keep: File) {
+    private fun trimCache(directory: File, keep: File, inUse: Collection<File>) {
+        val protectedPaths = (inUse + keep).mapNotNull {
+            try { it.canonicalPath } catch (_: Exception) { null }
+        }.toSet()
         val files = directory.listFiles()?.filter {
-            it.isFile && it.name.startsWith(CACHE_PREFIX) && it != keep
+            it.isFile && it.name.startsWith(CACHE_PREFIX) &&
+                (try { it.canonicalPath !in protectedPaths } catch (_: Exception) { true })
         }?.sortedBy { it.lastModified() } ?: return
-        var total = files.sumOf { it.length() } + keep.length()
+        var total = (directory.listFiles()?.filter { it.isFile && it.name.startsWith(CACHE_PREFIX) }
+            ?.sumOf { it.length() } ?: 0L)
         for (file in files) {
             if (total <= MAX_CACHE_BYTES) break
             val size = file.length()
@@ -48,7 +53,7 @@ object Raw16DemosaicManager {
         }
     }
 
-    fun convert(context: Context, uri: Uri): Result<File> {
+    fun convert(context: Context, uri: Uri, inUse: Collection<File> = emptyList()): Result<File> {
         var inputFile: File? = null
         var outputFile: File? = null
         var cacheFile: File? = null
@@ -87,7 +92,7 @@ object Raw16DemosaicManager {
                 outputFile.copyTo(cacheFile, overwrite = true)
                 outputFile.delete()
             }
-            trimCache(cacheDir, cacheFile)
+            trimCache(cacheDir, cacheFile, inUse)
             Result.success(cacheFile)
         } catch (error: Exception) {
             outputFile?.delete()
