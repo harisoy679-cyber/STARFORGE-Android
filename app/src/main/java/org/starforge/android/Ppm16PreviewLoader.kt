@@ -172,7 +172,7 @@ object Ppm16PreviewLoader {
                         val gain = if (luminance > 0.0)
                             targetLuminance / luminance else 0.0
                         fun scaled(channel: Int): Int =
-                            (channel * gain).toInt().coerceIn(0, 255)
+                            (channel * gain / 257.0 + 0.5).toInt().coerceIn(0, 255)
                         val red = scaled(sourceRed)
                         val green = scaled(sourceGreen)
                         val blue = scaled(sourceBlue)
