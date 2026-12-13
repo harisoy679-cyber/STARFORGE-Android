@@ -30,7 +30,7 @@ struct Ppm16 {
     data_offset: u64,
 }
 
-fn token<R: Read>(r: &mut R) -> Result<String, StreamError> {
+fn token<R: Read + Seek>(r: &mut R) -> Result<String, StreamError> {
     let mut bytes = Vec::new();
     let mut b = [0u8; 1];
     loop {
@@ -50,7 +50,15 @@ fn token<R: Read>(r: &mut R) -> Result<String, StreamError> {
     }
     loop {
         if r.read(&mut b).map_err(|_| StreamError::InvalidHeader)? == 0 { break; }
-        if b[0].is_ascii_whitespace() { break; }
+        if b[0].is_ascii_whitespace() {
+            if b[0] == b'\\r' {
+                let after_cr = r.stream_position().map_err(|_| StreamError::InvalidHeader)?;
+                if r.read(&mut b).map_err(|_| StreamError::InvalidHeader)? != 0 && b[0] != b'\\n' {
+                    r.seek(SeekFrom::Start(after_cr)).map_err(|_| StreamError::InvalidHeader)?;
+                }
+            }
+            break;
+        }
         if b[0] == b'#' {
             loop {
                 if r.read(&mut b).map_err(|_| StreamError::InvalidHeader)? == 0 || b[0] == b'\n' { break; }
@@ -119,7 +127,6 @@ pub fn stack_ppm16_files(paths: &[PathBuf], output: &Path, method: i32) -> Resul
         let pixel_offset = out.stream_position().map_err(|_| StreamError::WriteOutput)?;
         let mut frame_bytes = vec![0u8; byte_capacity];
         let mut frame_storage: Vec<Vec<u16>> = (0..paths.len()).map(|_| vec![0u16; sample_capacity]).collect();
-        let mut frame_ptrs = vec![std::ptr::null::<u16>(); paths.len()];
         let mut output_samples = vec![0u16; sample_capacity];
         let mut output_bytes = vec![0u8; byte_capacity];
 
@@ -137,7 +144,6 @@ pub fn stack_ppm16_files(paths: &[PathBuf], output: &Path, method: i32) -> Resul
                         let k = j * 2;
                         *value = u16::from_be_bytes([frame_bytes[k], frame_bytes[k + 1]]);
                     }
-                    frame_ptrs[i] = dst.as_ptr();
                 }
                 let frames: Vec<&[u16]> = frame_storage.iter().map(|v| &v[..samples]).collect();
                 if !stack_rgb16(&frames, None, pixels, method, &mut output_samples[..samples]) {
