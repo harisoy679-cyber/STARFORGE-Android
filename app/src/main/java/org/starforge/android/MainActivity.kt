@@ -11,6 +11,7 @@ import android.net.Uri
 import android.provider.OpenableColumns
 import android.content.ContentResolver
 import android.view.Gravity
+import android.view.View
 import android.widget.ArrayAdapter
 import android.widget.Button
 import android.widget.ImageView
@@ -910,7 +911,7 @@ class MainActivity : Activity() {
 
     private fun updateProcessingMonitor(stage: String, bar: ProgressBar, progressText: TextView,
         logView: TextView, logBuffer: StringBuilder, isLive: Boolean) {
-        val pair = Regex("""(\\d+)\\s*/\\s*(\\d+)""").find(stage)
+        val pair = Regex("""(\d+)\s*/\s*(\d+)""").find(stage)
         val fraction = pair?.let {
             val n = it.groupValues[1].toDoubleOrNull() ?: 0.0
             val d = it.groupValues[2].toDoubleOrNull() ?: 1.0
