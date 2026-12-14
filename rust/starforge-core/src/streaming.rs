@@ -61,6 +61,8 @@ impl<'a> InputFilePool<'a> {
 
 #[no_mangle]
 pub extern "C" fn sf_prepare_stack_rgb16() {
+    STACK_CANCELLED.store(false, Ordering::Release);
+    STACK_PROGRESS_BITS.store(0.0f32.to_bits(), Ordering::Release);
 }
 
 #[no_mangle]
