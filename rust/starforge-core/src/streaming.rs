@@ -60,6 +60,10 @@ impl<'a> InputFilePool<'a> {
 }
 
 #[no_mangle]
+pub extern "C" fn sf_prepare_stack_rgb16() {
+}
+
+#[no_mangle]
 pub extern "C" fn sf_cancel_stack_rgb16() {
     STACK_CANCELLED.store(true, Ordering::Release);
 }
