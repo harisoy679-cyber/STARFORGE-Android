@@ -350,8 +350,17 @@ jobs:
           cat local-sha256.txt >> camera-dng-sha256.txt
           test "$(wc -l < camera-dng-sha256.txt)" -eq 4
           sha256sum -c camera-dng-sha256.txt
+          # Build the exact same LibRaw release for the host smoke test;
+          # do not silently test against Ubuntu's potentially older package.
+          HOST_LIBRAW="$RUNNER_TEMP/LibRaw-host"
+          git clone --depth 1 --branch 0.22.3 https://github.com/LibRaw/LibRaw.git "$HOST_LIBRAW"
+          cd "$HOST_LIBRAW"
+          autoreconf --install
+          ./configure --enable-jpeg --enable-zlib --disable-openmp --disable-lcms --disable-examples
+          make -j2
+          cd "$RUNNER_TEMP"
           c++ -std=c++17 -O2 tests/native/raw16_dng_smoke.cpp \
-            $(pkg-config --cflags --libs libraw) \
+            -I"$HOST_LIBRAW" "$HOST_LIBRAW/lib/.libs/libraw.a" -ljpeg -lz \
             -o "$RUNNER_TEMP/raw16_dng_smoke"
           for sample in sample-raw-1600x1200.dng Ricoh-GR-III.DNG DJI-Mavic-3-Pro.DNG Apple-iPhone-12-Pro.DNG; do
             echo "Testing $sample"
