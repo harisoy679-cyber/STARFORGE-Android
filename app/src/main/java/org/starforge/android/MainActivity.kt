@@ -70,11 +70,11 @@ class MainActivity : Activity() {
     @Volatile private var activeStackThread: Thread? = null
     @Volatile private var cancelStackRequested = false
 
-    private val bg = Color.rgb(9, 13, 22)
-    private val panel = Color.rgb(21, 30, 45)
-    private val accent = Color.rgb(101, 201, 216)
-    private val white = Color.rgb(229, 234, 242)
-    private val muted = Color.rgb(157, 171, 190)
+    private val bg = Color.rgb(11, 16, 24)
+    private val panel = Color.rgb(21, 29, 40)
+    private val accent = Color.rgb(82, 184, 207)
+    private val white = Color.rgb(231, 237, 243)
+    private val muted = Color.rgb(154, 168, 183)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -155,13 +155,13 @@ class MainActivity : Activity() {
         val header = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
-            setPadding(dp(16), dp(8), dp(16), dp(8))
-            setBackgroundColor(Color.rgb(11, 17, 29))
+            setPadding(dp(16), dp(10), dp(16), dp(10))
+            setBackgroundColor(Color.rgb(14, 21, 30))
         }
         val brand = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
         val logo = ImageView(this).apply { setImageResource(R.drawable.starforge_logo); scaleType = ImageView.ScaleType.FIT_CENTER }
         brand.addView(logo, LinearLayout.LayoutParams(dp(34), dp(34)).apply { marginEnd = dp(8) })
-        brand.addView(label("STARFORGE", 19f, white, true))
+        brand.addView(label("STARFORGE", 18f, white, true).apply { letterSpacing = 0.08f })
         header.addView(brand)
         root.addView(header)
 
@@ -180,7 +180,7 @@ class MainActivity : Activity() {
                 for (i in 0 until bar.childCount) {
                     val item = bar.getChildAt(i) as? TextView ?: continue
                     item.setTextColor(if (i == safeIndex) white else muted)
-                    item.background = rounded(if (i == safeIndex) Color.rgb(48, 51, 61) else Color.TRANSPARENT, 9)
+                    item.background = rounded(if (i == safeIndex) Color.rgb(37, 51, 65) else Color.TRANSPARENT, 9)
                 }
             }
         }
@@ -195,7 +195,7 @@ class MainActivity : Activity() {
                 textSize = 31f
                 gravity = Gravity.CENTER
                 setTextColor(white)
-                background = rounded(Color.rgb(38, 54, 75), 11)
+                background = rounded(Color.rgb(34, 48, 62), 11)
                 contentDescription = "Kembali ke Home"
                 isClickable = true
                 isFocusable = true
@@ -228,29 +228,30 @@ class MainActivity : Activity() {
         val hero = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(18), dp(18), dp(18), dp(18))
-            background = GradientDrawable(
-                GradientDrawable.Orientation.TL_BR,
-                intArrayOf(Color.rgb(38, 54, 75), Color.rgb(21, 30, 45), Color.rgb(15, 23, 36))
-            ).apply { cornerRadius = dp(18).toFloat() }
+            background = GradientDrawable().apply {
+                setColor(Color.rgb(24, 36, 49))
+                cornerRadius = dp(14).toFloat()
+                setStroke(dp(1), Color.rgb(48, 67, 82))
+            }
         }
         val heroTop = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
         heroTop.addView(label("DEEP-SKY WORKSPACE", 10f, accent, true), LinearLayout.LayoutParams(0, -2, 1f))
-        heroTop.addView(label("● READY", 10f, Color.rgb(151, 190, 165), true).apply {
+        heroTop.addView(label("● READY", 10f, Color.rgb(125, 185, 157), true).apply {
             setPadding(dp(9), dp(5), dp(9), dp(5))
-            background = rounded(Color.rgb(39, 53, 48), 20)
+            background = rounded(Color.rgb(29, 48, 43), 20)
         })
         hero.addView(heroTop)
         hero.addView(label("STARFORGE", 27f, white, true), margin(0, 13, 0, 2))
-        hero.addView(label("Turn your light frames into a detailed integration.", 13f, muted, false), margin(0, 0, 0, 15))
+        hero.addView(label("Precision image integration for deep-sky work.", 13f, muted, false), margin(0, 0, 0, 15))
         val heroStats = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         fun stat(value: String, caption: String): LinearLayout {
             return LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
                 setPadding(dp(11), dp(9), dp(11), dp(9))
-                background = rounded(Color.rgb(26, 39, 56), 11)
+                background = rounded(Color.rgb(27, 39, 52), 11)
                 addView(label(value, 18f, white, true))
                 addView(label(caption, 9f, muted, false), margin(0, 2, 0, 0))
             }
@@ -274,7 +275,7 @@ class MainActivity : Activity() {
         sessionHeader.addView(sessionInfo, LinearLayout.LayoutParams(0, -2, 1f))
         sessionHeader.addView(label("LIBRARY  ›", 10f, accent, true).apply {
             setPadding(dp(10), dp(8), dp(10), dp(8))
-            background = rounded(Color.rgb(38, 54, 75), 9)
+            background = rounded(Color.rgb(34, 48, 62), 9)
             setOnClickListener { navigateTo(1) }
         })
         session.addView(sessionHeader)
@@ -287,14 +288,14 @@ class MainActivity : Activity() {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
                 setPadding(dp(11), dp(10), dp(11), dp(10))
-                background = rounded(Color.rgb(26, 29, 37), 14)
+                background = rounded(Color.rgb(23, 33, 44), 14)
                 isClickable = true
                 isFocusable = true
                 setOnClickListener { navigateTo(pageIndex) }
             }
             val glyph = label(icon, 20f, accent, true).apply {
                 gravity = Gravity.CENTER
-                background = rounded(Color.rgb(31, 49, 68), 11)
+                background = rounded(Color.rgb(31, 47, 61), 11)
             }
             tile.addView(glyph, LinearLayout.LayoutParams(dp(43), dp(43)))
             val copy = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
@@ -316,15 +317,15 @@ class MainActivity : Activity() {
                 isFocusable = true
                 setOnClickListener { navigateTo(index) }
             }
-            tile.addView(label(icon, 25f, Color.rgb(101, 201, 216), true))
+            tile.addView(label(icon, 25f, Color.rgb(82, 184, 207), true))
             tile.addView(label(title, 13f, white, true), margin(0, 5, 0, 0))
             tile.addView(label(subtitle, 9f, muted, false), margin(0, 3, 0, 0))
             return tile
         }
-        featureRow1.addView(featureTile("▤", "Stacking", "Combine your photos", 2, Color.rgb(24, 48, 68)), LinearLayout.LayoutParams(0, dp(112), 1f).apply { marginEnd = dp(7) })
-        featureRow1.addView(featureTile("✦", "Processing", "Enhance your image", 5, Color.rgb(29, 45, 64)), LinearLayout.LayoutParams(0, dp(112), 1f).apply { marginStart = dp(7) })
-        featureRow2.addView(featureTile("◉", "Live Stack", "Progressive integration", 3, Color.rgb(25, 53, 62)), LinearLayout.LayoutParams(0, dp(112), 1f).apply { marginEnd = dp(7) })
-        featureRow2.addView(featureTile("⚙", "Settings", "Configure workspace", 4, Color.rgb(38, 54, 75)), LinearLayout.LayoutParams(0, dp(112), 1f).apply { marginStart = dp(7) })
+        featureRow1.addView(featureTile("▤", "Stacking", "Combine your photos", 2, Color.rgb(29, 44, 58)), LinearLayout.LayoutParams(0, dp(112), 1f).apply { marginEnd = dp(7) })
+        featureRow1.addView(featureTile("✦", "Processing", "Enhance your image", 5, Color.rgb(30, 45, 59)), LinearLayout.LayoutParams(0, dp(112), 1f).apply { marginStart = dp(7) })
+        featureRow2.addView(featureTile("◉", "Live Stack", "Progressive integration", 3, Color.rgb(27, 48, 57)), LinearLayout.LayoutParams(0, dp(112), 1f).apply { marginEnd = dp(7) })
+        featureRow2.addView(featureTile("⚙", "Settings", "Configure workspace", 4, Color.rgb(34, 48, 62)), LinearLayout.LayoutParams(0, dp(112), 1f).apply { marginStart = dp(7) })
         home.addView(featureRow1, margin(0, 0, 0, 10))
         home.addView(featureRow2, margin(0, 0, 0, 18))
         home.addView(destinationCard("▦", "Frame Library", "Organize light and calibration frames", 1), margin(0, 0, 0, 9))
@@ -369,7 +370,7 @@ class MainActivity : Activity() {
             row.addView(label(pair.second, 10f, muted, false), margin(0, 2, 0, 0))
             pipeline.addView(row)
             if (index != pipelineRows.lastIndex) {
-                val line = android.view.View(this).apply { setBackgroundColor(Color.rgb(43, 59, 78)) }
+                val line = android.view.View(this).apply { setBackgroundColor(Color.rgb(43, 57, 70)) }
                 pipeline.addView(line, LinearLayout.LayoutParams(-1, dp(1)))
             }
         }
@@ -414,7 +415,7 @@ class MainActivity : Activity() {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
                 setPadding(dp(8), dp(8), dp(8), dp(8))
-                background = rounded(if (active) Color.rgb(43, 45, 57) else Color.rgb(30, 32, 40), 10)
+                background = rounded(if (active) Color.rgb(37, 48, 60) else Color.rgb(25, 35, 46), 10)
             }
             modeRow.addView(StackModeDiagramView(this, item.third), LinearLayout.LayoutParams(dp(112), dp(76)))
             val modeText = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
@@ -435,10 +436,10 @@ class MainActivity : Activity() {
         inspectionStatus = label("Ready. Add at least two LIGHT frames.", 11f, muted, false)
         engineCard.addView(inspectionStatus, margin(0, 7, 0, 0))
         process16Button = actionButton("START 16-BIT STACKING", accent)
-        process16Button.setTextColor(Color.rgb(12, 14, 19))
+        process16Button.setTextColor(Color.rgb(11, 16, 24))
         process16Button.setOnClickListener { start16BitStacking() }
         engineCard.addView(process16Button, margin(0, 13, 0, 0))
-        processButton = actionButton("LEGACY DNG STACK", Color.rgb(45, 48, 57))
+        processButton = actionButton("LEGACY DNG STACK", Color.rgb(34, 46, 59))
         processButton.setOnClickListener { startStacking() }
         engineCard.addView(processButton, margin(0, 7, 0, 0))
         processPage.addView(engineCard)
@@ -455,7 +456,7 @@ class MainActivity : Activity() {
             val statBox = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
                 setPadding(dp(9), dp(8), dp(8), dp(8))
-                background = rounded(Color.rgb(34, 36, 46), 10)
+                background = rounded(Color.rgb(25, 36, 48), 10)
                 addView(label(pair.first, 12f, white, true))
                 addView(label(pair.second, 8f, muted, true), margin(0, 2, 0, 0))
             }
@@ -469,7 +470,7 @@ class MainActivity : Activity() {
         liveCard.addView(liveStatus, margin(0, 7, 0, 0))
         liveCard.addView(label("The preview updates as frames are registered and integrated. At least two LIGHT frames are required.", 11f, muted, false), margin(0, 7, 0, 0))
         val liveButton = actionButton("START LIVE STACKING", accent)
-        liveButton.setTextColor(Color.rgb(12, 14, 19))
+        liveButton.setTextColor(Color.rgb(11, 16, 24))
         liveButton.setOnClickListener { startLiveStacking(liveButton, liveStatus) }
         liveCard.addView(liveButton, margin(0, 14, 0, 0))
         livePage.addView(liveCard)
@@ -485,10 +486,10 @@ class MainActivity : Activity() {
         outputCard.addView(label("OUTPUT FOLDER", 10f, accent, true))
         outputFolderStatus = label("Default: Pictures/STARFORGE", 12f, white, true)
         outputCard.addView(outputFolderStatus, margin(0, 7, 0, 0))
-        outputCard.addView(actionButton("CHOOSE OUTPUT FOLDER", Color.rgb(45, 48, 57)).apply {
+        outputCard.addView(actionButton("CHOOSE OUTPUT FOLDER", Color.rgb(34, 46, 59)).apply {
             setOnClickListener { chooseOutputFolder() }
         }, margin(0, 10, 0, 0))
-        outputCard.addView(actionButton("USE DEFAULT PICTURES FOLDER", Color.rgb(45, 48, 57)).apply {
+        outputCard.addView(actionButton("USE DEFAULT PICTURES FOLDER", Color.rgb(34, 46, 59)).apply {
             setOnClickListener {
                 outputPrefs.edit().remove("tree_uri").apply()
                 updateOutputFolderStatus()
@@ -500,13 +501,13 @@ class MainActivity : Activity() {
         val inspector = card()
         inspector.addView(label("FILE DIAGNOSTICS", 10f, accent, true))
         inspectionResults = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        inspector.addView(actionButton("VALIDATE IMPORTED FILES", Color.rgb(45, 48, 57)).apply {
+        inspector.addView(actionButton("VALIDATE IMPORTED FILES", Color.rgb(34, 46, 59)).apply {
             setOnClickListener { inspectAllFrames() }
         }, margin(0, 8, 0, 0))
-        inspector.addView(actionButton("DECODE FIRST DNG", Color.rgb(45, 48, 57)).apply {
+        inspector.addView(actionButton("DECODE FIRST DNG", Color.rgb(34, 46, 59)).apply {
             setOnClickListener { decodeFirstDng() }
         }, margin(0, 7, 0, 0))
-        inspector.addView(actionButton("DEVELOP FIRST DNG TO RGB", Color.rgb(45, 48, 57)).apply {
+        inspector.addView(actionButton("DEVELOP FIRST DNG TO RGB", Color.rgb(34, 46, 59)).apply {
             setOnClickListener { demosaicFirstDng() }
         }, margin(0, 7, 0, 0))
         inspector.addView(inspectionResults, margin(0, 10, 0, 0))
@@ -525,7 +526,7 @@ class MainActivity : Activity() {
         imageCard.addView(label("IMAGE TO EDIT", 10f, accent, true))
         graXpertImageStatus = label("No image selected", 12f, white, false)
         imageCard.addView(graXpertImageStatus, margin(0, 7, 0, 0))
-        imageCard.addView(actionButton("SELECT IMAGE", Color.rgb(45, 48, 57)).apply {
+        imageCard.addView(actionButton("SELECT IMAGE", Color.rgb(34, 46, 59)).apply {
             setOnClickListener {
                 val pick = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
                     addCategory(Intent.CATEGORY_OPENABLE)
@@ -540,7 +541,7 @@ class MainActivity : Activity() {
         modelCard.addView(label("MODEL STATUS", 10f, accent, true))
         graXpertModelStatus = label(GraXpertModelManager.status(this), 12f, white, false)
         modelCard.addView(graXpertModelStatus, margin(0, 7, 0, 0))
-        modelCard.addView(actionButton("IMPORT GRAXPERT ONNX MODEL", Color.rgb(45, 48, 57)).apply {
+        modelCard.addView(actionButton("IMPORT GRAXPERT ONNX MODEL", Color.rgb(34, 46, 59)).apply {
             setOnClickListener {
                 val pick = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
                     addCategory(Intent.CATEGORY_OPENABLE)
@@ -551,7 +552,7 @@ class MainActivity : Activity() {
                 startActivityForResult(pick, requestGraXpertModel)
             }
         }, margin(0, 12, 0, 0))
-        modelCard.addView(actionButton("VALIDATE MODEL", Color.rgb(45, 48, 57)).apply {
+        modelCard.addView(actionButton("VALIDATE MODEL", Color.rgb(34, 46, 59)).apply {
             setOnClickListener {
                 graXpertModelStatus.text = "Validating ONNX graph…"
                 inspectionExecutor.execute {
@@ -571,7 +572,7 @@ class MainActivity : Activity() {
         starNetCard.addView(label("Import a StarNet-compatible ONNX model to prepare starless processing. The model remains private on this device; STARFORGE does not redistribute StarNet weights.", 11f, muted, false), margin(0, 6, 0, 0))
         starNetModelStatus = label(StarNetModelManager.status(this), 12f, white, false)
         starNetCard.addView(starNetModelStatus, margin(0, 7, 0, 0))
-        starNetCard.addView(actionButton("IMPORT STARNET ONNX MODEL", Color.rgb(45, 48, 57)).apply {
+        starNetCard.addView(actionButton("IMPORT STARNET ONNX MODEL", Color.rgb(34, 46, 59)).apply {
             setOnClickListener {
                 val pick = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
                     addCategory(Intent.CATEGORY_OPENABLE)
@@ -582,7 +583,7 @@ class MainActivity : Activity() {
                 startActivityForResult(pick, requestStarNetModel)
             }
         }, margin(0, 10, 0, 0))
-        starNetCard.addView(actionButton("VALIDATE STARNET MODEL", Color.rgb(45, 48, 57)).apply {
+        starNetCard.addView(actionButton("VALIDATE STARNET MODEL", Color.rgb(34, 46, 59)).apply {
             setOnClickListener {
                 starNetModelStatus.text = "Validating ONNX graph…"
                 inspectionExecutor.execute {
@@ -606,19 +607,19 @@ class MainActivity : Activity() {
         }
         val basicPanel = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         val layersPanel = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; visibility = android.view.View.GONE }
-        val basicTab = actionButton("BASIC EDITING", Color.rgb(57, 62, 91))
-        val layersTab = actionButton("LAYERS", Color.rgb(39, 42, 51))
+        val basicTab = actionButton("BASIC EDITING", Color.rgb(35, 58, 74))
+        val layersTab = actionButton("LAYERS", Color.rgb(24, 35, 47))
         basicTab.setOnClickListener {
             basicPanel.visibility = android.view.View.VISIBLE
             layersPanel.visibility = android.view.View.GONE
-            basicTab.setBackgroundColor(Color.rgb(57, 62, 91))
-            layersTab.setBackgroundColor(Color.rgb(39, 42, 51))
+            basicTab.setBackgroundColor(Color.rgb(35, 58, 74))
+            layersTab.setBackgroundColor(Color.rgb(24, 35, 47))
         }
         layersTab.setOnClickListener {
             basicPanel.visibility = android.view.View.GONE
             layersPanel.visibility = android.view.View.VISIBLE
-            basicTab.setBackgroundColor(Color.rgb(39, 42, 51))
-            layersTab.setBackgroundColor(Color.rgb(57, 62, 91))
+            basicTab.setBackgroundColor(Color.rgb(24, 35, 47))
+            layersTab.setBackgroundColor(Color.rgb(35, 58, 74))
         }
         editorTabs.addView(basicTab, LinearLayout.LayoutParams(0, dp(44), 1f).apply { marginEnd = dp(5) })
         editorTabs.addView(layersTab, LinearLayout.LayoutParams(0, dp(44), 1f).apply { marginStart = dp(5) })
@@ -662,7 +663,7 @@ class MainActivity : Activity() {
         editorLayerList = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         editorLayerList.addView(label("No additional layers", 11f, muted, false), margin(0, 10, 0, 0))
         layerCard.addView(editorLayerList)
-        layerCard.addView(actionButton("＋ ADD IMAGE LAYER", Color.rgb(45, 48, 57)).apply {
+        layerCard.addView(actionButton("＋ ADD IMAGE LAYER", Color.rgb(34, 46, 59)).apply {
             setOnClickListener {
                 val pick = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
                     addCategory(Intent.CATEGORY_OPENABLE)
@@ -702,7 +703,7 @@ class MainActivity : Activity() {
         }
         methodCard.addView(methodSpinner, margin(0, 7, 0, 0))
         methodCard.addView(label("The selected method is a UI setting; extraction engines are not yet connected.", 10f, muted, false), margin(0, 6, 0, 0))
-        methodCard.addView(actionButton("RUN EXTRACTION", Color.rgb(76, 48, 210)).apply {
+        methodCard.addView(actionButton("RUN EXTRACTION", Color.rgb(40, 102, 125)).apply {
             isEnabled = false
             alpha = 0.55f
         }, margin(0, 12, 0, 0))
@@ -714,7 +715,7 @@ class MainActivity : Activity() {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
             setPadding(dp(8), dp(6), dp(8), dp(6))
-            setBackgroundColor(Color.rgb(15, 17, 22))
+            setBackgroundColor(Color.rgb(14, 20, 28))
         }
         val navLabels = listOf("Home", "Frames", "Stack", "Live", "Settings", "Edit")
         navLabels.forEachIndexed { index, name ->
@@ -724,7 +725,7 @@ class MainActivity : Activity() {
                 gravity = Gravity.CENTER
                 setTextColor(if (index == 0) white else muted)
                 setPadding(dp(3), dp(12), dp(3), dp(12))
-                background = rounded(if (index == 0) Color.rgb(48, 51, 61) else Color.TRANSPARENT, 9)
+                background = rounded(if (index == 0) Color.rgb(37, 51, 65) else Color.TRANSPARENT, 9)
                 setOnClickListener { navigateTo(index) }
             }
             nav.addView(item, LinearLayout.LayoutParams(0, -2, 1f).apply {
@@ -1649,7 +1650,7 @@ class MainActivity : Activity() {
         return LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(11), dp(9), dp(11), dp(9))
-            background = rounded(panel, 13)
+            background = rounded(panel, 12)
         }
     }
 
@@ -1679,7 +1680,11 @@ class MainActivity : Activity() {
             textSize = 13f
             setTextColor(white)
             isAllCaps = false
-            background = rounded(color, 12)
+            background = GradientDrawable().apply {
+                setColor(color)
+                cornerRadius = dp(10).toFloat()
+                setStroke(dp(1), Color.rgb(55, 76, 92))
+            }
         }
     }
 
