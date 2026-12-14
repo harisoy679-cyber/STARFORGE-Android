@@ -7,6 +7,7 @@ import android.content.Intent
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.BitmapDrawable
 import android.net.Uri
 import android.provider.OpenableColumns
 import android.content.ContentResolver
@@ -1189,7 +1190,11 @@ class MainActivity : Activity() {
                         val bitmap = Ppm16PreviewLoader.load(preview, maxDimension = 1200)
                         runOnUiThread {
                             if (!isFinishing && !isDestroyed && bitmap != null) {
+                                val previousBitmap = (livePreviewImage.drawable as? BitmapDrawable)?.bitmap
                                 livePreviewImage.setImageBitmap(bitmap)
+                                if (previousBitmap != null && previousBitmap !== bitmap && !previousBitmap.isRecycled) {
+                                    previousBitmap.recycle()
+                                }
                             } else bitmap?.recycle()
                         }
                     }
@@ -1771,6 +1776,7 @@ class MainActivity : Activity() {
 
     override fun onDestroy() {
         inspectionExecutor.shutdownNow()
+        previewExecutor.shutdownNow()
         super.onDestroy()
     }
 
