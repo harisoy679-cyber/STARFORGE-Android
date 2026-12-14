@@ -7,14 +7,67 @@ import java.io.File
 
 object Starforge16StackingWorkflow {
     private const val REGISTRATION_TOLERANCE_PX = 1.0
+    // DNG is TIFF-based. Some SAF providers return a generic MIME type and
+    // hide the filename, so inspect IFD0 for the mandatory DNGVersion tag.
+    private fun hasDngHeader(context: Context, uri: Uri): Boolean {
+        return try {
+            val bytes = ByteArray(64 * 1024)
+            var count = 0
+            context.contentResolver.openInputStream(uri)?.use { input ->
+                while (count < bytes.size) {
+                    val read = input.read(bytes, count, bytes.size - count)
+                    if (read <= 0) break
+                    count += read
+                }
+            } ?: return false
+            if (count < 14) return false
+            val littleEndian = bytes[0] == 'I'.code.toByte() && bytes[1] == 'I'.code.toByte()
+            val bigEndian = bytes[0] == 'M'.code.toByte() && bytes[1] == 'M'.code.toByte()
+            if (!littleEndian && !bigEndian) return false
+            fun u16(offset: Int): Int {
+                if (offset < 0 || offset + 2 > count) return -1
+                val a = bytes[offset].toInt() and 0xff
+                val b = bytes[offset + 1].toInt() and 0xff
+                return if (littleEndian) a or (b shl 8) else (a shl 8) or b
+            }
+            fun u32(offset: Int): Long {
+                if (offset < 0 || offset + 4 > count) return -1L
+                val a = bytes[offset].toLong() and 0xff
+                val b = bytes[offset + 1].toLong() and 0xff
+                val d = bytes[offset + 2].toLong() and 0xff
+                val e = bytes[offset + 3].toLong() and 0xff
+                return if (littleEndian) a or (b shl 8) or (d shl 16) or (e shl 24)
+                    else (a shl 24) or (b shl 16) or (d shl 8) or e
+            }
+            if (u16(2) != 42) return false
+            val ifd = u32(4)
+            if (ifd < 8 || ifd > count - 2L) return false
+            val entries = u16(ifd.toInt())
+            if (entries < 0) return false
+            for (index in 0 until entries) {
+                val entry = ifd.toInt() + 2 + index * 12
+                if (entry + 12 > count) break
+                // Tag 50706 (0xC612), type BYTE, count >= 4: DNGVersion.
+                if (u16(entry) == 0xC612 && u16(entry + 2) == 1 &&
+                    u32(entry + 4) >= 4L) return true
+            }
+            false
+        } catch (_: Exception) { false }
+    }
+
     private fun convert(context: Context, uri: Uri, inUse: Collection<File> = emptyList()): Result<File> {
         val name = try {
             context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
                 if (it.moveToFirst()) it.getString(0).orEmpty() else ""
             }.orEmpty()
         } catch (_: Exception) { uri.lastPathSegment.orEmpty() }
+        // SAF providers do not always expose the original filename. Prefer
+        // the provider MIME type as a second DNG signal so valid RAW files are
+        // not accidentally sent through the ordinary bitmap decoder.
+        val mimeType = try { context.contentResolver.getType(uri).orEmpty() } catch (_: Exception) { "" }
+        val isDng = name.endsWith(".dng", true) || mimeType.contains("dng", true) || hasDngHeader(context, uri)
         return when {
-            name.endsWith(".dng", true) -> Raw16DemosaicManager.convert(context, uri, inUse)
+            isDng -> Raw16DemosaicManager.convert(context, uri, inUse)
             name.endsWith(".fits", true) || name.endsWith(".fit", true) ||
                 name.endsWith(".fts", true) -> Fits16Converter.convert(context, uri)
             else -> StandardImage16Converter.convert(context, uri)
