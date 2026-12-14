@@ -427,14 +427,14 @@ Java_org_starforge_android_NativeBridge_stackRgbPpm16Files(
         std::vector<MappedPpm16> mappedFrames;
         mappedFrames.reserve(frameTotal);
         bool useMappedFrames = true;
-        const std::size_t dataOffset = static_cast<std::size_t>(
-            static_cast<std::streamoff>(images[0].dataOffset));
-        if (height > 0 && rowBytes >
-                (std::numeric_limits<std::size_t>::max() - dataOffset) / height) {
-            return makeResult16(env, "ERROR|Image file size estimate overflow");
-        }
-        const std::size_t minimumFileBytes = dataOffset + rowBytes * height;
         for (std::size_t i = 0; i < frameTotal; ++i) {
+            const std::size_t frameDataOffset = static_cast<std::size_t>(
+                static_cast<std::streamoff>(images[i].dataOffset));
+            if (height > 0 && rowBytes >
+                    (std::numeric_limits<std::size_t>::max() - frameDataOffset) / height) {
+                return makeResult16(env, "ERROR|Image file size estimate overflow");
+            }
+            const std::size_t minimumFileBytes = frameDataOffset + rowBytes * height;
             MappedPpm16 mapped;
             if (!mapped.openReadOnly(inputFiles[i], minimumFileBytes)) {
                 useMappedFrames = false;
@@ -472,11 +472,14 @@ Java_org_starforge_android_NativeBridge_stackRgbPpm16Files(
                     if (useMappedFrames) {
                         const unsigned char* source = mappedFrames[frame].bytes();
                         if (x == 0 && cols == width) {
-                            const std::size_t offset=dataOffset+y*rowBytes;
+                            const std::size_t offset=static_cast<std::size_t>(
+                                static_cast<std::streamoff>(images[frame].dataOffset))+y*rowBytes;
                             std::memcpy(bytes.data(),source+offset,tileBytes);
                         } else {
                             for(std::size_t row=0;row<rows;++row) {
-                                const std::size_t offset=dataOffset+(y+row)*rowBytes+x*6U;
+                                const std::size_t offset=static_cast<std::size_t>(
+                                    static_cast<std::streamoff>(images[frame].dataOffset))+
+                                    (y+row)*rowBytes+x*6U;
                                 std::memcpy(bytes.data()+row*rowTileBytes,source+offset,rowTileBytes);
                             }
                         }
