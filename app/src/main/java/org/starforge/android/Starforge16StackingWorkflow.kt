@@ -257,11 +257,11 @@ object Starforge16StackingWorkflow {
                 }
                 result.add(canonical)
                 activeConvertedFiles.add(canonical)
-                // Decoded DNG cache files persist across sessions; ordinary
-                // conversion intermediates remain session-scoped.
-                if (!canonical.name.startsWith("starforge_raw16_cache_")) {
-                    temporary.add(canonical)
-                }
+                // Full-resolution decoded DNG PPMs can be tens of megabytes each.
+                // Keep them only for this stacking session; otherwise a 200-frame
+                // selection can leave several gigabytes in app storage indefinitely.
+                // The bounded RAW cache remains available for conversions outside this workflow.
+                temporary.add(canonical)
             }
             return result
         }
