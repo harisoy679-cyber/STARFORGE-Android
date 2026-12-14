@@ -317,6 +317,10 @@ jobs:
           test -f "$DEST/include/libraw/libraw.h"
           test -f "$DEST/lib/arm64-v8a/libraw.a"
           test -f "$DEST/lib/armeabi-v7a/libraw.a"
+          test -f "$DEST/lib/arm64-v8a/libjpeg.a"
+          test -f "$DEST/lib/armeabi-v7a/libjpeg.a"
+          test -f "$DEST/jpeg/arm64-v8a/jpeglib.h"
+          test -f "$DEST/jpeg/armeabi-v7a/jpeglib.h"
 
           echo "LibRaw berhasil dibangun."
 
