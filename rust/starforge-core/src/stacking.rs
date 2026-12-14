@@ -130,7 +130,7 @@ mod coherent_rgb_rejection_tests {
  fn masked_robust_rejection_uses_same_rgb_mask(){
   let frames=vec![
    vec![1000u16,1000,1000],vec![1002,1001,999],vec![998,1000,1001],
-   vec![50000,1000,1000],vec![90000u16.min(65535),90000u16.min(65535),90000u16.min(65535)],
+   vec![50000,1000,1000],vec![65535u16,65535,65535],
   ];
   let masks=vec![vec![1u8],vec![1],vec![1],vec![1],vec![0]];
   let refs:Vec<&[u16]>=frames.iter().map(Vec::as_slice).collect();
