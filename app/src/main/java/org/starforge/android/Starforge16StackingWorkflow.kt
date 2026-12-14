@@ -200,6 +200,8 @@ object Starforge16StackingWorkflow {
             for ((index, uri) in items.withIndex()) {
                 checkCancelled()
                 onProgress("Membaca " + label + " " + (index + 1) + "/" + items.size)
+                val decodeStartedNs = System.nanoTime()
+                val wasRawCached = Raw16DemosaicManager.cachedPpm(context, uri) != null
                 val converted = convert(context, uri, activeConvertedFiles)
                 if (converted.isFailure) {
                     failureMessage = "Gagal membaca " + label + " " + (index + 1) + ": " +
@@ -213,6 +215,10 @@ object Starforge16StackingWorkflow {
                     return null
                 }
                 val canonical = file.canonicalFile
+                val decodeElapsedMs = (System.nanoTime() - decodeStartedNs) / 1_000_000L
+                onProgress("Frame " + label + " " + (index + 1) + "/" + items.size +
+                    " selesai dalam " + decodeElapsedMs + " ms" +
+                    if (wasRawCached) " (cache)" else " (decode)")
                 if (label == "LIGHT" && index == 0) {
                     // PPM16 is approximately six bytes per pixel. Peak workspace includes
                     // all converted inputs, aligned LIGHT frames, one integration output,
