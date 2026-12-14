@@ -346,7 +346,17 @@ jobs:
                 ;;
             esac
           done
-          grep -E ' (Ricoh-GR-III\\.DNG|DJI-Mavic-3-Pro\\.DNG|Apple-iPhone-12-Pro\\.DNG)
+          grep -F -e 'Ricoh-GR-III.DNG' -e 'DJI-Mavic-3-Pro.DNG' -e 'Apple-iPhone-12-Pro.DNG' SHA256SUMS.txt > camera-dng-sha256.txt
+          cat local-sha256.txt >> camera-dng-sha256.txt
+          test "$(wc -l < camera-dng-sha256.txt)" -eq 4
+          sha256sum -c camera-dng-sha256.txt
+          c++ -std=c++17 -O2 tests/native/raw16_dng_smoke.cpp \
+            $(pkg-config --cflags --libs libraw) \
+            -o "$RUNNER_TEMP/raw16_dng_smoke"
+          for sample in sample-raw-1600x1200.dng Ricoh-GR-III.DNG DJI-Mavic-3-Pro.DNG Apple-iPhone-12-Pro.DNG; do
+            echo "Testing $sample"
+            "$RUNNER_TEMP/raw16_dng_smoke" "$RUNNER_TEMP/$sample"
+          done
 
       # 8. Uji native stacking engine sebelum membuat APK
       - name: Run native stacking regression tests
