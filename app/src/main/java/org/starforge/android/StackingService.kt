@@ -72,6 +72,7 @@ class StackingService : Service() {
 
         fun start(context: Context, text: String) {
             if (running) return
+            running = true
             try {
                 val intent = Intent(context, StackingService::class.java).putExtra(EXTRA_TEXT, text)
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
