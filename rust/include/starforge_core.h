@@ -3,6 +3,7 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
+int32_t sf_denoise_chroma_row16(const uint8_t* prev, const uint8_t* current, const uint8_t* next, size_t width, double strength, uint8_t* output);
 #ifdef __cplusplus
 extern "C" {
 #endif
