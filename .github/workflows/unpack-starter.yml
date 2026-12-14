@@ -16,6 +16,19 @@ on:
       - "settings.gradle.kts"
       - "gradle.properties"
       - ".github/workflows/unpack-starter.yml"
+  pull_request:
+    branches: [ main ]
+    paths:
+      - "*.zip"
+      - "app/**"
+      - "app/src/main/cpp/**"
+      - "rust/**"
+      - "tests/**"
+      - "docs/**"
+      - "build.gradle.kts"
+      - "settings.gradle.kts"
+      - "gradle.properties"
+      - ".github/workflows/unpack-starter.yml"
   workflow_dispatch:
 
 permissions:
