@@ -21,9 +21,10 @@ alignment, UI state and export. The Rust core handles per-pixel integration.
 
 ## Progress and cancellation
 
-The Rust integration exports progress, cancellation and memory-budget controls
-through the stable C ABI. Cancellation is checked during frame validation, input
-reads and between tiles. The Kotlin manager polls progress while the synchronous
+The Rust integration exports preparation, progress, cancellation and memory-budget
+controls through the stable C ABI. Kotlin resets the control state before each stack;
+a later cancel signal cannot be erased by entering the native function. Cancellation
+is checked during frame validation, input reads and between tiles. The Kotlin manager polls progress while the synchronous
 JNI call runs. The UI cancellation action signals both the Rust core and the
 worker thread.
 
