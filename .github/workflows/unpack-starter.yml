@@ -4,6 +4,19 @@ name: Build STARFORGE APK and Source ZIP
 
 on:
   push:
+    branches: [ "**" ]
+    paths:
+      - "*.zip"
+      - "app/**"
+      - "app/src/main/cpp/**"
+      - "rust/**"
+      - "tests/**"
+      - "docs/**"
+      - "build.gradle.kts"
+      - "settings.gradle.kts"
+      - "gradle.properties"
+      - ".github/workflows/unpack-starter.yml"
+  pull_request:
     branches: [ main ]
     paths:
       - "*.zip"
@@ -210,87 +223,111 @@ jobs:
           set -euo pipefail
 
           sudo apt-get update
-
           sudo apt-get install -y \
-            autoconf \
-            automake \
-            libtool \
-            pkg-config \
-            make
+            autoconf automake libtool pkg-config make cmake ninja-build \
+            libjpeg-dev zlib1g-dev
 
           NDK="$ANDROID_HOME/ndk/27.2.12479018"
-
           TOOLCHAIN="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin"
-
           DEST="app/src/main/cpp/third_party/libraw"
-
-          mkdir -p "$DEST/include/libraw"
-          mkdir -p "$DEST/lib/arm64-v8a"
-          mkdir -p "$DEST/lib/armeabi-v7a"
+          mkdir -p "$DEST/include/libraw" "$DEST/lib/arm64-v8a" "$DEST/lib/armeabi-v7a"
 
           build_libraw() {
             ABI="$1"
             HOST="$2"
             COMPILER="$3"
-
-            SRC="$RUNNER_TEMP/LibRaw-$ABI"
-
-            git clone \
-              --depth 1 \
-              --branch 0.21.4 \
-              https://github.com/LibRaw/LibRaw.git \
-              "$SRC"
-
-            cd "$SRC"
-
-            autoreconf --install
-
             export PATH="$TOOLCHAIN:$PATH"
 
+            # JPEG support is required for lossy-compressed DNG; zlib is
+            # required for Deflate-compressed DNG.
+            JPEG_SRC="$RUNNER_TEMP/libjpeg-turbo-$ABI"
+            JPEG_PREFIX="$RUNNER_TEMP/libjpeg-install-$ABI"
+            git clone --depth 1 --branch 3.1.3 \
+              https://github.com/libjpeg-turbo/libjpeg-turbo.git "$JPEG_SRC"
+            cmake -S "$JPEG_SRC" -B "$JPEG_SRC/build" -G Ninja \
+              -DCMAKE_TOOLCHAIN_FILE="$NDK/build/cmake/android.toolchain.cmake" \
+              -DANDROID_ABI="$ABI" -DANDROID_PLATFORM=26 \
+              -DCMAKE_BUILD_TYPE=Release -DENABLE_SHARED=OFF \
+              -DENABLE_STATIC=ON -DWITH_SIMD=OFF \
+              -DCMAKE_INSTALL_PREFIX="$JPEG_PREFIX"
+            cmake --build "$JPEG_SRC/build" --parallel 2
+            cmake --install "$JPEG_SRC/build"
+            test -f "$JPEG_PREFIX/lib/libjpeg.a"
+
+            SRC="$RUNNER_TEMP/LibRaw-$ABI"
+            git clone --depth 1 --branch 0.22.3 \
+              https://github.com/LibRaw/LibRaw.git "$SRC"
+            cd "$SRC"
+            autoreconf --install
             export CC="$TOOLCHAIN/${COMPILER}-clang"
             export CXX="$TOOLCHAIN/${COMPILER}-clang++"
-
             export AR="$TOOLCHAIN/llvm-ar"
             export RANLIB="$TOOLCHAIN/llvm-ranlib"
-
+            export CPPFLAGS="-I$JPEG_PREFIX/include"
+            export LDFLAGS="-L$JPEG_PREFIX/lib"
             export CFLAGS="-fPIC -O2 -DNDEBUG"
             export CXXFLAGS="-fPIC -O2 -DNDEBUG"
-
-            ./configure \
-              --host="$HOST" \
+            ./configure --host="$HOST" \
               --prefix="$RUNNER_TEMP/LibRaw-install-$ABI" \
-              --disable-openmp \
-              --disable-lcms \
-              --disable-examples
-
+              --enable-jpeg --enable-zlib \
+              --disable-openmp --disable-lcms --disable-examples
             make -j2
-
             test -f lib/.libs/libraw.a
-
-            cp -a libraw/. \
-              "$GITHUB_WORKSPACE/$DEST/include/libraw/"
-
-            cp lib/.libs/libraw.a \
-              "$GITHUB_WORKSPACE/$DEST/lib/$ABI/libraw.a"
-
+            cp -a libraw/. "$GITHUB_WORKSPACE/$DEST/include/libraw/"
+            cp lib/.libs/libraw.a "$GITHUB_WORKSPACE/$DEST/lib/$ABI/libraw.a"
+            cp "$JPEG_PREFIX/lib/libjpeg.a" "$GITHUB_WORKSPACE/$DEST/lib/$ABI/libjpeg.a"
+            mkdir -p "$GITHUB_WORKSPACE/$DEST/jpeg/$ABI"
+            cp -a "$JPEG_PREFIX/include/." "$GITHUB_WORKSPACE/$DEST/jpeg/$ABI/"
             cd "$GITHUB_WORKSPACE"
           }
 
-          build_libraw \
-            arm64-v8a \
-            aarch64-linux-android \
-            aarch64-linux-android26
-
-          build_libraw \
-            armeabi-v7a \
-            arm-linux-androideabi \
-            armv7a-linux-androideabi26
+          build_libraw arm64-v8a aarch64-linux-android aarch64-linux-android26
+          build_libraw armeabi-v7a arm-linux-androideabi armv7a-linux-androideabi26
 
           test -f "$DEST/include/libraw/libraw.h"
-          test -f "$DEST/lib/arm64-v8a/libraw.a"
-          test -f "$DEST/lib/armeabi-v7a/libraw.a"
+          for abi in arm64-v8a armeabi-v7a; do
+            test -f "$DEST/lib/$abi/libraw.a"
+            test -f "$DEST/lib/$abi/libjpeg.a"
+            test -f "$DEST/jpeg/$abi/jpeglib.h"
+          done
+          echo "LibRaw 0.22.3 + JPEG + zlib berhasil dibangun untuk kedua ABI."
 
-          echo "LibRaw berhasil dibangun."
+      # Decode a DNG compatibility corpus using the exact LibRaw release.
+      - name: Test DNG decoding compatibility corpus
+        shell: bash
+        run: |
+          set -euo pipefail
+          BASE="https://github.com/tellodaniel/revelraw-sample-raw-files/releases/download/v1"
+          cd "$RUNNER_TEMP"
+          curl -fsSL "$BASE/SHA256SUMS.txt" -o SHA256SUMS.txt
+          for sample in sample-raw-1600x1200.dng Ricoh-GR-III.DNG DJI-Mavic-3-Pro.DNG Apple-iPhone-12-Pro.DNG; do
+            case "$sample" in
+              sample-raw-1600x1200.dng)
+                curl -fsSL https://samplefiles-cdn.com/image/dng/sample-raw-1600x1200.dng -o "$sample"
+                echo "80d7bedf57cb6146dd56cbc3b14526962114c647fd38c678cc15f09c5642e939  $sample" >> local-sha256.txt
+                ;;
+              *) curl -fsSL "$BASE/$sample" -o "$sample" ;;
+            esac
+          done
+          grep -F -e 'Ricoh-GR-III.DNG' -e 'DJI-Mavic-3-Pro.DNG' -e 'Apple-iPhone-12-Pro.DNG' SHA256SUMS.txt > camera-dng-sha256.txt
+          cat local-sha256.txt >> camera-dng-sha256.txt
+          test "$(wc -l < camera-dng-sha256.txt)" -eq 4
+          sha256sum -c camera-dng-sha256.txt
+
+          HOST_LIBRAW="$RUNNER_TEMP/LibRaw-host"
+          git clone --depth 1 --branch 0.22.3 https://github.com/LibRaw/LibRaw.git "$HOST_LIBRAW"
+          cd "$HOST_LIBRAW"
+          autoreconf --install
+          ./configure --enable-jpeg --enable-zlib --disable-openmp --disable-lcms --disable-examples
+          make -j2
+          cd "$RUNNER_TEMP"
+          c++ -std=c++17 -O2 "$GITHUB_WORKSPACE/tests/native/raw16_dng_smoke.cpp" \
+            -I"$HOST_LIBRAW" "$HOST_LIBRAW/lib/.libs/libraw.a" -ljpeg -lz \
+            -o "$RUNNER_TEMP/raw16_dng_smoke"
+          for sample in sample-raw-1600x1200.dng Ricoh-GR-III.DNG DJI-Mavic-3-Pro.DNG Apple-iPhone-12-Pro.DNG; do
+            echo "Testing $sample"
+            "$RUNNER_TEMP/raw16_dng_smoke" "$RUNNER_TEMP/$sample"
+          done
 
       # 8. Uji native stacking engine sebelum membuat APK
       - name: Run native stacking regression tests
