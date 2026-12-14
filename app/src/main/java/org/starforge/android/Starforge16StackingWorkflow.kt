@@ -465,6 +465,8 @@ object Starforge16StackingWorkflow {
             val alignedLights = mutableListOf<File>()
             val fullFrameCrop = crop.left == 0 && crop.top == 0 &&
                 crop.width == dimensions.first && crop.height == dimensions.second
+            var correctionElapsedMs = 0L
+            val correctionStageStartedAt = System.nanoTime()
             for ((index, light) in registeredLights.withIndex()) {
                 checkCancelled()
                 onProgress("Mengoreksi posisi frame " + (index + 1) + "/" + registeredLights.size)
@@ -479,16 +481,23 @@ object Starforge16StackingWorkflow {
                     continue
                 }
                 val aligned = File(context.cacheDir, "starforge_aligned_" + System.nanoTime() + "_" + index + ".ppm")
+                val frameCorrectionStartedAt = System.nanoTime()
                 if (!DssNativeBridge.warpRgbPpm16(light.absolutePath, aligned.absolutePath,
                         t, crop.left, crop.top, crop.width, crop.height)) {
                     aligned.delete()
                     return "ERROR|Penyelarasan frame " + (index + 1) + " gagal saat resampling"
                 }
+                val frameCorrectionMs = (System.nanoTime() - frameCorrectionStartedAt) / 1_000_000L
+                correctionElapsedMs += frameCorrectionMs
                 alignedLights.add(aligned); temporary.add(aligned)
                 // The registered output replaces this full-size source frame.
                 light.delete()
                 temporary.remove(light)
             }
+
+            val correctionWallMs = (System.nanoTime() - correctionStageStartedAt) / 1_000_000L
+            onProgress("Koreksi posisi selesai: " + alignedLights.size + " frame, " +
+                correctionElapsedMs + " ms waktu resampling, " + correctionWallMs + " ms total")
 
             // Optional progressive integration for the Live Stacking workspace.
             // Refresh at a few milestones rather than after every frame so that
