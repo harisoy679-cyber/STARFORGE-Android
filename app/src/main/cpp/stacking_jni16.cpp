@@ -514,10 +514,20 @@ Java_org_starforge_android_DssNativeBridge_calibrateRgbPpm16(
                 if(hf){
                     const double fv=(double)(((unsigned)f[k]<<8)|f[k+1]);
                     const double bv=hb?(double)(((unsigned)b[k]<<8)|b[k+1]):0.0;
-                    const double flatSignal=std::max(1.0,fv-bv);
+                    const double flatSignal=std::max(0.0,fv-bv);
                     // Per-channel normalization prevents a global RGB flat median
-                    // from introducing a color cast; floor protects near-dead pixels.
-                    value*=norm[i%3]/std::max(norm[i%3]*0.01,flatSignal);
+                    // from introducing a color cast. Very dark/invalid flat pixels
+                    // (for example outside a circular lens field) must not be divided:
+                    // doing so amplifies sensor noise by up to 100x and creates the
+                    // red/green speckling seen around the calibrated image.
+                    const double channelNorm=norm[i%3];
+                    const double minimumUsableFlat=channelNorm*0.10;
+                    if (flatSignal >= minimumUsableFlat && channelNorm > 0.0) {
+                        // Cap correction gain at 4x. Below 10% of the channel median,
+                        // leave the LIGHT value unchanged instead of amplifying noise.
+                        const double denominator=std::max(channelNorm*0.25,flatSignal);
+                        value*=channelNorm/denominator;
+                    }
                 }
                 unsigned short v=(unsigned short)std::clamp(std::round(value),0.0,65535.0);
                 o[k]=(unsigned char)(v>>8); o[k+1]=(unsigned char)(v&255);

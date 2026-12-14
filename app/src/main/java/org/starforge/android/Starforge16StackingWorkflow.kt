@@ -290,9 +290,10 @@ object Starforge16StackingWorkflow {
                     return target
                 }
                 val working = File(cacheDir, "working_" + System.nanoTime() + ".ppm")
-                // Mean integration is linear and fast. Cache it by the exact
-                // source paths, sizes and timestamps to avoid rebuilding unchanged
-                // masters on every stacking session.
+                // Mean integration is appropriate for calibration masters: it
+                // suppresses uncorrelated sensor noise while preserving the linear
+                // response. The content-addressed cache avoids repeating this pass.
+                onProgress("Menyusun master " + label.uppercase() + " (" + files.size + " frame)")
                 val result = RgbStacking16Manager.stack(
                     files, working, RgbStackingManager.METHOD_AVERAGE
                 )
