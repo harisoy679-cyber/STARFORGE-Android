@@ -27,6 +27,14 @@ static double average16(const std::vector<std::uint16_t>& values) {
     return static_cast<double>(sum) / static_cast<double>(values.size());
 }
 
+// Approximate linear-signal noise floor in the 16-bit integration domain.
+// A non-zero floor is essential for quantized dark-sky data where MAD can be
+// exactly zero. It prevents small registered-star fluctuations from being
+// treated as mathematical outliers; extreme defects remain rejectable.
+static double signalNoiseFloor16(double center) {
+    return std::max(16.0, 2.5 * std::sqrt(std::max(0.0, center) + 1.0));
+}
+
 // DSS-style Kappa-Sigma clipping: iteratively reject samples outside kappa
 // standard deviations from the current mean. Kept separate from MAD-based
 // Sigma Clipping because the two methods behave differently on sparse data.
@@ -71,7 +79,10 @@ static double sigma16(
     std::vector<std::uint16_t>& filtered
 ) {
     if (values.empty()) return 0.0;
-    if (values.size() < 3) return average16(values);
+    // With fewer than five samples there is insufficient redundancy to
+    // distinguish a faint star present in one exposure from a transient.
+    // Use integration rather than destructive rejection for these small sets.
+    if (values.size() < 5) return average16(values);
     work.assign(values.begin(), values.end());
 
     for (int iteration = 0; iteration < 3; ++iteration) {
@@ -86,20 +97,11 @@ static double sigma16(
 
         const std::uint64_t mad4 = medianTwice(deviations);
         filtered.clear();
-        if (mad4 == 0) {
-            constexpr std::uint64_t zeroMadTolerance2 = 4U;
-            for (const std::uint16_t value : work) {
-                const std::uint64_t value2 = static_cast<std::uint64_t>(value) * 2U;
-                const std::uint64_t deviation2 = value2 > center2
-                    ? value2 - center2 : center2 - value2;
-                if (deviation2 <= zeroMadTolerance2) filtered.push_back(value);
-            }
-            if (filtered.empty()) return static_cast<double>(center2) * 0.5;
-            work.assign(filtered.begin(), filtered.end());
-            break;
-        }
-
-        const double threshold2 = 3.7065 * static_cast<double>(mad4) * 0.5;
+        const double center = static_cast<double>(center2) * 0.5;
+        const double threshold = std::max(
+            3.7065 * static_cast<double>(mad4) * 0.5,
+            signalNoiseFloor16(center));
+        const double threshold2 = threshold * 2.0;
         for (const std::uint16_t value : work) {
             const std::uint64_t value2 = static_cast<std::uint64_t>(value) * 2U;
             const std::uint64_t deviation2 = value2 > center2
@@ -122,12 +124,12 @@ static double medianKappaSigma16(
     std::vector<std::uint16_t>& filtered
 ) {
     if (values.empty()) return 0.0;
-    if (values.size() < 3) return average16(values);
+    if (values.size() < 5) return average16(values);
     work.assign(values.begin(), values.end());
     constexpr double kappa = 2.5;
     constexpr int maxIterations = 5;
     for (int iteration = 0; iteration < maxIterations; ++iteration) {
-        if (work.size() < 3) break;
+        if (work.size() < 5) break;
         const double center = static_cast<double>(medianTwice(work)) * 0.5;
         deviations.clear();
         for (const auto value : work) {
@@ -136,7 +138,7 @@ static double medianKappaSigma16(
         }
         const double mad = static_cast<double>(medianTwice(deviations)) * 0.25;
         const double sigma = 1.4826 * mad;
-        const double threshold = sigma > 0.0 ? kappa * sigma : 2.0;
+        const double threshold = std::max(kappa * sigma, signalNoiseFloor16(center));
         filtered.clear();
         for (const auto value : work) {
             if (std::abs(static_cast<double>(value) - center) <= threshold)
