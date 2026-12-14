@@ -552,35 +552,14 @@ object Starforge16StackingWorkflow {
             }
             livePreview?.delete()
             livePreview?.let { temporary.remove(it) }
-            // Correct only broad illumination gradients before denoising. The
-            // coarse 128 px model and restrained strength reduce vignetting/airglow
-            // without trying to model small nebula structures as background.
-            val gradientCorrected = File(output.parentFile, output.nameWithoutExtension + "_gradient.ppm")
-            onProgress("Mengestimasi dan mengoreksi gradien background secara konservatif")
-            val backgroundApplied = try {
-                AstroPostProcessing.removeBackgroundGradient16(
-                    output.absolutePath, gradientCorrected.absolutePath,
-                    // A broader, weaker model is less likely to subtract diffuse
-                    // nebula emission as if it were a background gradient.
-                    gridSize = 256, strength = 0.25
-                )
-            } catch (_: Throwable) { false }
-            val backgroundSource = if (
-                backgroundApplied && gradientCorrected.isFile && gradientCorrected.length() > 32L
-            ) gradientCorrected else output
-
-            // Reduce chroma speckle after background correction. Preserve the
-            // 16-bit integrated master as fallback if either optional stage fails.
-            onProgress("Mengurangi noise warna secara edge-aware")
-            val enhanced = File(output.parentFile, output.nameWithoutExtension + "_denoised.ppm")
-            val denoiseApplied = try {
-                AstroPostProcessing.denoiseChroma16(
-                    backgroundSource.absolutePath, enhanced.absolutePath, 0.35
-                )
-            } catch (_: Throwable) { false }
-            val finalSource = if (
-                denoiseApplied && enhanced.isFile && enhanced.length() > 32L
-            ) enhanced else backgroundSource
+            // Preserve the mathematically integrated 16-bit master for export.
+            // Automatic background subtraction and chroma denoising previously
+            // modified every result, even when the user had not requested editing.
+            // Broad low-percentile background models can mistake diffuse nebula
+            // emission for sky glow, while chroma smoothing can mute faint colour.
+            // Keep both tools available in the editing pipeline, but never apply
+            // them destructively as an implicit part of stacking.
+            val finalSource = output
             val fits = File(context.getExternalFilesDir(null) ?: context.filesDir,
                 "STARFORGE_16BIT_" + System.currentTimeMillis() + ".fits")
             var tiffGalleryResult = "TIFF:NOT_SAVED"
