@@ -1,0 +1,19 @@
+[package]
+name = "starforge-core"
+version = "0.1.0"
+edition = "2021"
+license = "UNLICENSED"
+description = "Portable, memory-bounded pixel kernels for STARFORGE"
+
+[lib]
+name = "starforge_core"
+crate-type = ["staticlib", "rlib"]
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+panic = "abort"
+
+[profile.dev]
+panic = "abort"
