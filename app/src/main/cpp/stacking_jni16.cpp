@@ -1,6 +1,5 @@
 
 #include <jni.h>
-#include "calibration_math16.h"
 #include "starforge_core.h"
 
 #include "stacking_engine16.h"
@@ -612,8 +611,9 @@ Java_org_starforge_android_DssNativeBridge_calibrateRgbPpm16(
         }
         if(hf && !normFromCache) {
             for(std::size_t channel=0;channel<3;channel++) {
-                if(!starforge::medianFromHistogram16(flatHistograms[channel],flatCount,norm[channel]) ||
-                   !std::isfinite(norm[channel]) || norm[channel]<=0.0) return JNI_FALSE;
+                if(sf_median_from_histogram16(flatHistograms[channel].data(),flatCount,
+                    &norm[channel])!=0 || !std::isfinite(norm[channel]) || norm[channel]<=0.0)
+                    return JNI_FALSE;
             }
             if(flatSize>=0){
                 std::lock_guard<std::mutex> lock(flatCacheMutex);
