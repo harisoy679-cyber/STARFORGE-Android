@@ -1,6 +1,6 @@
 
 #include <jni.h>
-#include "calibration_math16.h"
+#include "calibration_math16.h"\n#include "starforge_core.h"
 
 #include "stacking_engine16.h"
 #include "streamutil16.h"
@@ -563,8 +563,8 @@ Java_org_starforge_android_DssNativeBridge_calibrateRgbPpm16(
         if((hd&&!same(dark))||(hf&&!same(flat))||(hb&&!same(bias))) return JNI_FALSE;
         const std::size_t samples=(std::size_t)light.width*3, bytes=samples*2;
         std::vector<unsigned char> l(bytes),d(bytes),f(bytes),b(bytes),o(bytes);
-        // Keep the three 65,536-bin histograms on the heap. This is about 1.5 MiB;
-        // placing it on the native thread stack can overflow Android worker stacks.
+        std::vector<std::uint16_t> l16(samples),d16(samples),f16(samples),b16(samples),o16(samples);
+        // Keep the three 65,536-bin histograms on the heap; this is about 1.5 MiB.
         std::vector<std::array<std::uint64_t,65536>> flatHistograms(3);
         std::uint64_t flatCount=0;
         struct FlatNormCache {
@@ -621,7 +621,8 @@ Java_org_starforge_android_DssNativeBridge_calibrateRgbPpm16(
         }
         std::ofstream out(outName,std::ios::binary|std::ios::trunc);
         if(!out) return JNI_FALSE;
-        out<<"P6\n"<<light.width<<" "<<light.height<<"\n65535\n";
+        out<<"P6\\n"<<light.width<<" "<<light.height<<"\\n65535\\n";
+        const std::uint32_t flags=(hd?1U:0U)|(hf?2U:0U)|(hb?4U:0U);
         for(std::size_t y=0;y<light.height;y++){
             if(!light.file.read((char*)l.data(),(std::streamsize)bytes)||
                (hd&&!dark.file.read((char*)d.data(),(std::streamsize)bytes))||
@@ -630,38 +631,19 @@ Java_org_starforge_android_DssNativeBridge_calibrateRgbPpm16(
                 out.close(); std::remove(outName.c_str()); return JNI_FALSE;
             }
             for(std::size_t i=0;i<samples;i++){
-                std::size_t k=i*2;
-                const double lightValue = (double)(((unsigned)l[k]<<8)|l[k+1]);
-                const double subtractFrame = hd
-                    ? (double)(((unsigned)d[k]<<8)|d[k+1])
-                    : (hb ? (double)(((unsigned)b[k]<<8)|b[k+1]) : 0.0);
-                // DARK normally includes bias; subtract BIAS separately only without DARK.
-                double value=std::max(0.0, lightValue - subtractFrame);
-                if(hf){
-                    const double fv=(double)(((unsigned)f[k]<<8)|f[k+1]);
-                    const double bv=hb?(double)(((unsigned)b[k]<<8)|b[k+1]):0.0;
-                    const double flatSignal=std::max(0.0,fv-bv);
-                    // Per-channel normalization prevents a global RGB flat median
-                    // from introducing a color cast. Very dark/invalid flat pixels
-                    // (for example outside a circular lens field) must not be divided:
-                    // doing so amplifies sensor noise by up to 100x and creates the
-                    // red/green speckling seen around the calibrated image.
-                    const double channelNorm=norm[i%3];
-                    const double minimumUsableFlat=channelNorm*0.10;
-                    if (channelNorm > 0.0 && flatSignal >= minimumUsableFlat) {
-                        // Cap correction gain at 4x in heavily vignetted but usable
-                        // regions. Below 10% of the channel median the flat contains
-                        // too little signal for a stable division; mask those pixels
-                        // to black instead of leaking uncorrected colored sensor noise
-                        // from outside the optical field into the calibrated LIGHT.
-                        const double denominator=std::max(channelNorm*0.25,flatSignal);
-                        value*=channelNorm/denominator;
-                    } else if (hf) {
-                        value=0.0;
-                    }
-                }
-                unsigned short v=(unsigned short)std::clamp(std::round(value),0.0,65535.0);
-                o[k]=(unsigned char)(v>>8); o[k+1]=(unsigned char)(v&255);
+                const std::size_t k=i*2;
+                l16[i]=static_cast<std::uint16_t>((static_cast<unsigned>(l[k])<<8)|l[k+1]);
+                if(hd)d16[i]=static_cast<std::uint16_t>((static_cast<unsigned>(d[k])<<8)|d[k+1]);
+                if(hf)f16[i]=static_cast<std::uint16_t>((static_cast<unsigned>(f[k])<<8)|f[k+1]);
+                if(hb)b16[i]=static_cast<std::uint16_t>((static_cast<unsigned>(b[k])<<8)|b[k+1]);
+            }
+            if(sf_calibrate_rgb16(l16.data(),hd?d16.data():nullptr,hf?f16.data():nullptr,
+                hb?b16.data():nullptr,norm.data(),samples,flags,o16.data())!=0){
+                out.close();std::remove(outName.c_str());return JNI_FALSE;
+            }
+            for(std::size_t i=0;i<samples;i++){
+                o[2*i]=static_cast<unsigned char>(o16[i]>>8);
+                o[2*i+1]=static_cast<unsigned char>(o16[i]&255U);
             }
             out.write((char*)o.data(),(std::streamsize)bytes);
             if(!out){out.close();std::remove(outName.c_str());return JNI_FALSE;}
