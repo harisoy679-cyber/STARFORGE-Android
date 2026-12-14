@@ -91,6 +91,28 @@ int main() {
    for(std::size_t i=0;i<thousandOut.size();++i)
      assert(thousandOut[i]>=1190 && thousandOut[i]<=1210);
  }
+ // Minimum release target: all native integration modes must accept 2,000 LIGHT frames.
+ // Keep the synthetic field compact so CI verifies frame-count scalability without
+ // allocating a full-resolution 2,000-frame image set.
+ constexpr std::size_t twoKPixels=512, twoKFrames=2000;
+ std::vector<std::vector<std::uint16_t>> twoK(twoKFrames,
+     std::vector<std::uint16_t>(twoKPixels*3));
+ p.clear(); p.reserve(twoKFrames);
+ for(std::size_t frame=0;frame<twoKFrames;++frame) {
+   for(std::size_t i=0;i<twoKPixels*3;++i) {
+     const std::uint16_t sky=static_cast<std::uint16_t>(1200+(frame%5));
+     twoK[frame][i]=(frame==twoKFrames-1 && (i%3)==0)?50000:sky;
+   }
+   p.push_back(twoK[frame].data());
+ }
+ std::vector<std::uint16_t> twoKOut(twoKPixels*3);
+ for(int mode=0;mode<=4;++mode) {
+   assert(starforge::stackRgbFrames16(p,twoKPixels,mode,twoKOut.data()));
+   for(std::size_t i=0;i<twoKOut.size();++i) {
+     if(mode==0) assert(twoKOut[i]>=1200 && twoKOut[i]<=1300);
+     else assert(twoKOut[i]>=1198 && twoKOut[i]<=1204);
+   }
+ }
  std::array<std::uint64_t,65536> hist{};
  double flatMedian=0.0;
  hist[10]=1; hist[20]=1; hist[30]=1;
@@ -142,5 +164,5 @@ int main() {
  std::vector<const std::uint8_t*> noCoverage={invalid0.data(),invalid1.data(),invalid2.data()};
  assert(starforge::stackRgbFrames16Masked(mp,noCoverage,2,0,maskedOut));
  for (const auto value : maskedOut) assert(value == 0);
- std::cout<<"PASS: Average, Median, MAD Sigma Clipping, Kappa-Sigma and Median Kappa-Sigma Clipping, outlier rejection, even median, flat normalization histogram, 100-frame and 1,000-frame robust stress, full-range and invalid-input checks\n";
+ std::cout<<"PASS: Average, Median, MAD Sigma Clipping, Kappa-Sigma and Median Kappa-Sigma Clipping, outlier rejection, even median, flat normalization histogram, 100-frame, 1,000-frame and 2,000-frame all-mode stress, full-range and invalid-input checks\n";
 }
