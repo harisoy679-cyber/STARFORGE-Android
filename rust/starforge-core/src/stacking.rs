@@ -40,9 +40,18 @@ impl Scratch{
  // colored speckles when a cosmic ray affects only one Bayer-derived channel.
  fn coherent_keep(&mut self,frames:&[&[u16]],base:usize,method:i32,masks:Option<&[&[u8]]>,pixel:usize){
   self.luminance.clear();self.keep.clear();
+  // Use the largest channel residual from the per-channel median rather than
+  // luminance alone. This catches a hot pixel/cosmic ray confined to blue or
+  // red, which a weighted luminance metric can understate.
+  let mut center2=[0u64;3];
+  for ch in 0..3{
+   self.work.clear();self.work.extend(frames.iter().map(|f|f[base+ch]));
+   center2[ch]=median_twice(&mut self.work);
+  }
   for (i,f) in frames.iter().enumerate(){
-   let r=u64::from(f[base]);let g=u64::from(f[base+1]);let b=u64::from(f[base+2]);
-   self.luminance.push(((r*13933+g*46871+b*4732+32768)>>16).min(65535) as u16);
+   let mut residual2=0u64;
+   for ch in 0..3{residual2=residual2.max((u64::from(f[base+ch])*2).abs_diff(center2[ch]));}
+   self.luminance.push(((residual2+1)/2).min(65535) as u16);
    if masks.map_or(true,|ms|ms[i][pixel]!=0){self.keep.push(i)}
   }
   let iterations=if method==3{5}else{3};
