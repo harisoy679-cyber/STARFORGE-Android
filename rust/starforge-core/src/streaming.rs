@@ -1,5 +1,5 @@
-//! Out-of-core PPM16 stacking. File descriptors are opened one at a time;
-//! image data is processed in bounded horizontal tiles.
+//! Out-of-core PPM16 stacking. Input descriptors are reused through a bounded LRU pool;
+//! image data is processed in memory-budgeted horizontal tiles.
 use crate::stacking::stack_rgb16;
 use std::ffi::{CStr, c_char};
 use std::collections::{HashMap, VecDeque};
@@ -16,16 +16,16 @@ const MAX_STACK_WORKERS: usize = 4;
 // Keep as many descriptors open as the process safely allows, but reserve
 // headroom for Android framework files, SAF providers and other native libraries.
 #[repr(C)]
-struct FileLimit { current: usize, maximum: usize }
+struct FileLimit { current: usize, _maximum: usize }
 unsafe extern "C" { fn getrlimit(resource: i32, limit: *mut FileLimit) -> i32; }
 
 fn descriptor_budget(frame_count: usize) -> usize {
-    let mut limit = FileLimit { current: 0, maximum: 0 };
+    let mut limit = FileLimit { current: 0, _maximum: 0 };
     // RLIMIT_NOFILE is 7 on Android Bionic and Linux.
     let available = if unsafe { getrlimit(7, &mut limit) } == 0 {
-        limit.current.saturating_sub(96).clamp(16, 4096)
+        limit.current.saturating_sub(96).clamp(1, 4096)
     } else {
-        256
+        64
     };
     available.min(frame_count.max(1))
 }
@@ -95,7 +95,6 @@ pub enum StreamError {
 }
 
 struct Ppm16 {
-    path: PathBuf,
     width: usize,
     height: usize,
     data_offset: u64,
@@ -163,7 +162,7 @@ fn inspect(path: &Path) -> Result<Ppm16, StreamError> {
         .ok_or(StreamError::Overflow)?;
     let actual_len = f.metadata().map_err(|_| StreamError::OpenInput)?.len();
     if actual_len < required_len { return Err(StreamError::ReadInput); }
-    Ok(Ppm16 { path: path.to_path_buf(), width: w, height: h, data_offset: offset })
+    Ok(Ppm16 { width: w, height: h, data_offset: offset })
 }
 
 fn read_tile(f: &mut File, meta: &Ppm16, y: usize, x: usize, rows: usize, cols: usize, bytes: &mut [u8]) -> Result<(), StreamError> {
