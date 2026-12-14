@@ -937,10 +937,10 @@ class MainActivity : Activity() {
         val stamp = java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.getDefault()).format(java.util.Date())
         val entry = "[$stamp] $stage"
         if (!logBuffer.endsWith(entry)) {
-            logBuffer.append(entry).append('\\n')
+            logBuffer.append(entry).append('\n')
             val lines = logBuffer.lines().filter { it.isNotBlank() }.takeLast(160)
             logBuffer.setLength(0)
-            logBuffer.append(lines.joinToString("\\n")).append('\\n')
+            logBuffer.append(lines.joinToString("\n")).append('\n')
         }
         logView.text = logBuffer.toString()
         logView.post { (logView.parent as? ScrollView)?.fullScroll(View.FOCUS_DOWN) }
