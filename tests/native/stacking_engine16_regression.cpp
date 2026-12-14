@@ -166,7 +166,6 @@ int main() {
  assert(starforge::stackRgbFrames16Masked(mp,noCoverage,2,0,maskedOut));
  for (const auto value : maskedOut) assert(value == 0);
  std::cout<<"PASS: Average, Median, MAD Sigma Clipping, Kappa-Sigma and Median Kappa-Sigma Clipping, outlier rejection, even median, flat normalization histogram, 100-frame, 1,000-frame and 2,000-frame all-mode stress, full-range and invalid-input checks\n";
-}
 
  // Faint registered-star signal in a three-frame set must be integrated,
  // not discarded by a zero-MAD rejection decision.
@@ -205,3 +204,4 @@ int main() {
    assert(mosaic[9*w+9]==500);
    assert(starforge::correctIsolatedBayerHotPixels(nullptr,w,h)==0);
  }
+}
