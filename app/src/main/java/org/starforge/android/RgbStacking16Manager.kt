@@ -9,7 +9,8 @@ object RgbStacking16Manager {
         inputFiles: List<File>,
         outputFile: File,
         method: Int,
-        onProgress: ((Float) -> Unit)? = null
+        onProgress: ((Float) -> Unit)? = null,
+        memoryBudgetMb: Int = 32
     ): String {
 
         if (Thread.currentThread().isInterrupted) throw InterruptedException("Proses stacking dibatalkan")
@@ -45,6 +46,7 @@ object RgbStacking16Manager {
             val paths = canonicalPaths.toTypedArray()
             // Reset progress/cancellation before starting the poller; cancellation after
             // this point is never overwritten by the Rust stack entry point.
+            NativeBridge.setStackMemoryBudgetMb(memoryBudgetMb.coerceIn(8, 128))
             NativeBridge.prepareStacking16()
             onProgress?.invoke(0f)
 
