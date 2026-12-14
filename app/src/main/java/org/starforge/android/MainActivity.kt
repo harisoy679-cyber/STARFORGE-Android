@@ -933,7 +933,7 @@ class MainActivity : Activity() {
         }.coerceIn(previous, 99)
         if (isLive) lastLiveProgress = next else lastStackProgress = next
         bar.progress = next
-        progressText.text = "$next% completed · $stage"
+        progressText.text = "$next% · Perkiraan · $stage"
         val stamp = java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.getDefault()).format(java.util.Date())
         val entry = "[$stamp] $stage"
         if (!logBuffer.endsWith(entry)) {
@@ -1164,7 +1164,7 @@ class MainActivity : Activity() {
         liveLogView.text = ""
         livePreviewImage.setImageDrawable(null)
         status.text = "Mempersiapkan registrasi bintang…"
-        LiveStackPreviewDialog.show(this)
+        // Inline preview is rendered below the live status card.
 
         inspectionExecutor.execute {
             val result = Starforge16StackingWorkflow.process(
@@ -1183,9 +1183,9 @@ class MainActivity : Activity() {
                     }
                 },
                 onLivePreview = { preview, count, total ->
-                    LiveStackPreviewDialog.update(this@MainActivity, preview, count, total)
+                    // The inline preview below is updated from the same checkpoint file.
                     previewExecutor.execute {
-                        val bitmap = Ppm16PreviewLoader.load(preview)
+                        val bitmap = Ppm16PreviewLoader.load(preview, maxDimension = 1200)
                         runOnUiThread {
                             if (!isFinishing && !isDestroyed && bitmap != null) {
                                 livePreviewImage.setImageBitmap(bitmap)
@@ -1210,7 +1210,7 @@ class MainActivity : Activity() {
                     liveProgressText.text = "100% completed · Finished"
                     updateProcessingMonitor("Live stacking selesai dengan status sukses", liveProgressBar, liveProgressText, liveLogView, liveLogBuffer, true)
                     status.text = "Live stack complete • ${lightFrames.size} source frames"
-                    LiveStackPreviewDialog.finish(this@MainActivity, "Integration complete • final 16-bit result ready")
+                    // Final 16-bit preview is opened in Stack16PreviewDialog below.
                     val outputPath = Regex("""OUTPUT:([^|]+)""").find(result)?.groupValues?.getOrNull(1)
                     if (!outputPath.isNullOrBlank()) {
                         Stack16PreviewDialog.show(this@MainActivity, File(outputPath))
@@ -1219,7 +1219,7 @@ class MainActivity : Activity() {
                 } else {
                     updateProcessingMonitor("ERROR: " + result.removePrefix("ERROR|"), liveProgressBar, liveProgressText, liveLogView, liveLogBuffer, true)
                     status.text = result.removePrefix("ERROR|")
-                    LiveStackPreviewDialog.finish(this@MainActivity, "Stopped • ${result.removePrefix("ERROR|")}")
+                    // Keep the failed stage and error visible in the processing log.
                 }
             }
         }
