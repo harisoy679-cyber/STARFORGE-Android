@@ -16,6 +16,8 @@ on:
       - "settings.gradle.kts"
       - "gradle.properties"
       - ".github/workflows/unpack-starter.yml"
+  pull_request:
+    branches: [ "**" ]
   workflow_dispatch:
 
 permissions:
