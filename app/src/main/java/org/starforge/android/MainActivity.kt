@@ -877,6 +877,8 @@ class MainActivity : Activity() {
             cancelStackRequested = true
             inspectionStatus.text = "Meminta pembatalan… menunggu tahap aman berikutnya"
             process16Button.text = "CANCELLING…"
+            // JNI work cannot observe Thread.interrupt(); signal the Rust tile loop too.
+            try { NativeBridge.cancelStacking16() } catch (_: Throwable) { }
             activeStackThread?.interrupt()
             return
         }
