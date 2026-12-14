@@ -488,19 +488,26 @@ object Starforge16StackingWorkflow {
             // Optional progressive integration for the Live Stacking workspace.
             // Refresh at a few milestones rather than after every frame so that
             // preview generation does not dominate the final integration time.
-            if (onLivePreview != null && alignedLights.size >= 2) {
-                val livePreview = File(context.cacheDir, "starforge_live_preview_" + System.nanoTime() + ".ppm")
-                temporary.add(livePreview)
-                val milestones = (2..alignedLights.size step maxOf(1, alignedLights.size / 8)).toMutableSet()
-                milestones.add(alignedLights.size)
-                for (count in milestones.sorted()) {
-                    onProgress("Live stacking: memperbarui preview " + count + "/" + alignedLights.size)
-                    val previewResult = RgbStacking16Manager.stack(
-                        alignedLights.take(count), livePreview, RgbStackingManager.METHOD_AVERAGE
-                    )
-                    if (previewResult.startsWith("OK|") && livePreview.isFile && livePreview.length() > 0L) {
-                        onLivePreview(livePreview, count, alignedLights.size)
-                    }
+            // A full preview integration at eight milestones repeatedly rereads the
+            // same frames (roughly 4.5x the final integration work for 120 frames).
+            // Generate one lightweight quarter-stack preview, then publish the final
+            // master after the real integration below. This keeps live feedback while
+            // limiting preview overhead to about 25% for large sessions.
+            var livePreview: File? = null
+            if (onLivePreview != null && alignedLights.size >= 8) {
+                val count = (alignedLights.size / 4).coerceIn(2, 32)
+                val preview = File(context.cacheDir, "starforge_live_preview_" + System.nanoTime() + ".ppm")
+                temporary.add(preview)
+                onProgress("Live stacking: preview awal dari " + count + "/" + alignedLights.size + " frame")
+                val previewResult = RgbStacking16Manager.stack(
+                    alignedLights.take(count), preview, RgbStackingManager.METHOD_AVERAGE
+                )
+                if (previewResult.startsWith("OK|") && preview.isFile && preview.length() > 0L) {
+                    livePreview = preview
+                    onLivePreview(preview, count, alignedLights.size)
+                } else {
+                    preview.delete()
+                    temporary.remove(preview)
                 }
             }
 
@@ -521,6 +528,13 @@ object Starforge16StackingWorkflow {
                 onProgress("Integrasi Rust: ${(fraction * 100f).toInt().coerceIn(0, 100)}%")
             }
             if (!result.startsWith("OK|")) { output.delete(); return result }
+            // Reuse the completed master for the final live-preview refresh; do not
+            // run another full integration merely to display the final frame count.
+            if (onLivePreview != null && output.isFile && output.length() > 0L) {
+                onLivePreview(output, alignedLights.size, alignedLights.size)
+            }
+            livePreview?.delete()
+            livePreview?.let { temporary.remove(it) }
             // Correct only broad illumination gradients before denoising. The
             // coarse 128 px model and restrained strength reduce vignetting/airglow
             // without trying to model small nebula structures as background.
