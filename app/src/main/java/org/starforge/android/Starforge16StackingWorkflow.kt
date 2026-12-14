@@ -362,7 +362,10 @@ object Starforge16StackingWorkflow {
             // Large runs cap detector feature counts to keep per-frame registration
             // work and temporary detector allocations bounded. The 2,500-star cap
             // still provides ample spatial coverage for the affine fit.
-            val registrationStarLimit = if (grayFiles.size >= 500) 2500 else 4000
+            // A 2,500-star cap is already used for very large runs and provides
+            // ample spatial coverage for the affine fit. Apply it from 100 frames
+            // onward to reduce detector/matcher work on common 120-frame sessions.
+            val registrationStarLimit = if (grayFiles.size >= 100) 2500 else 4000
             val quality = grayFiles.mapIndexed { index, gray ->
                 checkCancelled()
                 onProgress("Menilai kualitas frame " + (index + 1) + "/" + grayFiles.size)
