@@ -271,20 +271,48 @@ Java_org_starforge_android_NativeBridge_stackRgbPpm16Files(
             std::ofstream output(outputFile, std::ios::binary | std::ios::trunc);
             if (!output.is_open()) return makeResult16(env, "ERROR|Cannot create output file");
             output << "P6\n" << width << " " << height << "\n65535\n";
+            // Calibration sets are normally small. Keep their input streams open
+            // across bands to avoid reopening and seeking every DARK/FLAT/BIAS file
+            // for each band. For very large LIGHT stacks retain the descriptor-safe
+            // reopen path so Android's file-descriptor limit is never approached.
+            constexpr std::size_t persistentStreamLimit = 48;
+            std::vector<std::ifstream> persistentInputs;
+            if (frameTotal <= persistentStreamLimit) {
+                persistentInputs.reserve(frameTotal);
+                for (std::size_t frame = 0; frame < frameTotal; ++frame) {
+                    persistentInputs.emplace_back(inputFiles[frame], std::ios::binary);
+                    if (!persistentInputs.back().is_open()) {
+                        output.close(); std::remove(outputFile.c_str());
+                        return makeResult16(env, "ERROR|Cannot open frame " + std::to_string(frame + 1));
+                    }
+                    persistentInputs.back().seekg(images[frame].dataOffset);
+                    if (!persistentInputs.back()) {
+                        output.close(); std::remove(outputFile.c_str());
+                        return makeResult16(env, "ERROR|Cannot seek frame " + std::to_string(frame + 1));
+                    }
+                }
+            }
             for (std::size_t y = 0; y < height; y += bandRows) {
                 const std::size_t rowsThisBand = std::min(bandRows, height - y);
                 const std::size_t bytesThisBand = rowBytes * rowsThisBand;
                 const std::size_t samplesThisBand = samplesPerRow * rowsThisBand;
                 std::fill(sums.begin(), sums.begin() + samplesThisBand, 0ULL);
                 for (std::size_t frame = 0; frame < frameTotal; ++frame) {
-                    std::ifstream input(inputFiles[frame], std::ios::binary);
-                    if (!input.is_open()) {
-                        output.close(); std::remove(outputFile.c_str());
-                        return makeResult16(env, "ERROR|Cannot reopen frame " + std::to_string(frame + 1));
+                    std::ifstream reopened;
+                    std::istream* input = nullptr;
+                    if (!persistentInputs.empty()) {
+                        input = &persistentInputs[frame];
+                    } else {
+                        reopened.open(inputFiles[frame], std::ios::binary);
+                        if (!reopened.is_open()) {
+                            output.close(); std::remove(outputFile.c_str());
+                            return makeResult16(env, "ERROR|Cannot reopen frame " + std::to_string(frame + 1));
+                        }
+                        reopened.seekg(images[frame].dataOffset + static_cast<std::streamoff>(y * rowBytes));
+                        input = &reopened;
                     }
-                    input.seekg(images[frame].dataOffset + static_cast<std::streamoff>(y * rowBytes));
-                    if (!input.read(reinterpret_cast<char*>(frameBytes.data()),
-                                    static_cast<std::streamsize>(bytesThisBand))) {
+                    if (!input->read(reinterpret_cast<char*>(frameBytes.data()),
+                                     static_cast<std::streamsize>(bytesThisBand))) {
                         output.close(); std::remove(outputFile.c_str());
                         return makeResult16(env, "ERROR|Incomplete data in frame " + std::to_string(frame + 1));
                     }
