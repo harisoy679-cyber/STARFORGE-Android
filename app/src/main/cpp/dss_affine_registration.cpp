@@ -244,12 +244,18 @@ Java_org_starforge_android_DssNativeBridge_registerAffine(JNIEnv* e,jobject,jstr
   return static_cast<size_t>((rng*2685821657736338717ULL)%n);
  };
  const size_t iterations=std::min<size_t>(3000,std::max<size_t>(800,n*3));
+ // Reuse RANSAC scratch storage. Allocating two vectors on every hypothesis
+ // caused thousands of heap allocations per LIGHT frame and added avoidable
+ // latency on mid-range Android devices.
+ std::vector<size_t> seed(3);
+ std::vector<size_t> in;
+ in.reserve(n);
  for(size_t k=0;k<iterations;k++){
   const size_t i=nextIndex(),j=nextIndex(),l=nextIndex();
   if(i==j||i==l||j==l)continue;
-  std::vector<size_t> seed{i,j,l};double m[6];
+  seed[0]=i;seed[1]=j;seed[2]=l;double m[6];
   if(!starforge::registration::fitAffine(pairs,seed,m))continue;
-  std::vector<size_t> in;in.reserve(n);
+  in.clear();
   for(size_t z=0;z<n;z++){
    const auto&q=pairs[z];
    const double x=m[0]*q.x+m[1]*q.y+m[2],y=m[3]*q.x+m[4]*q.y+m[5];
