@@ -36,6 +36,8 @@ inline bool warpRgbPpm16File(const std::string& inputPath,const std::string& out
  const std::streamoff offset=static_cast<std::streamoff>(in.tellg());if(offset<0)return false;
  const std::size_t rowBytes=static_cast<std::size_t>(width)*6U;
  const double maxX=static_cast<double>(width)-1.0,maxY=static_cast<double>(height)-1.0;
+ auto mapX=[&](double x,double y){return t[0]*x+t[1]*y+t[2];};
+ auto mapY=[&](double x,double y){return t[3]*x+t[4]*y+t[5];};
  const double xs[2]={static_cast<double>(cropX),static_cast<double>(cropX+outputWidth-1)};
  const double ys[2]={static_cast<double>(cropY),static_cast<double>(cropY+outputHeight-1)};
  for(int i=0;i<2;++i)for(int j=0;j<2;++j){double sx=mapX(xs[i],ys[j]),sy=mapY(xs[i],ys[j]);
