@@ -598,11 +598,12 @@ Java_org_starforge_android_DssNativeBridge_calibrateRgbPpm16(
                    (hb && !bias.file.read((char*)b.data(),(std::streamsize)bytes))) return JNI_FALSE;
                 for(std::size_t i=0;i<samples;i++){
                     const std::size_t k=i*2;
-                    const unsigned fv=((unsigned)f[k]<<8)|f[k+1];
-                    const unsigned bv=hb?(((unsigned)b[k]<<8)|b[k+1]):0u;
-                    const unsigned corrected=fv>bv?fv-bv:0u;
-                    ++flatHistograms[i%3][corrected];
+                    f16[i]=static_cast<std::uint16_t>((static_cast<unsigned>(f[k])<<8)|f[k+1]);
+                    if(hb)b16[i]=static_cast<std::uint16_t>((static_cast<unsigned>(b[k])<<8)|b[k+1]);
                 }
+                if(sf_accumulate_flat_histograms16(f16.data(),hb?b16.data():nullptr,samples,
+                    flatHistograms[0].data(),flatHistograms[1].data(),flatHistograms[2].data())!=0)
+                    return JNI_FALSE;
                 flatCount += samples/3;
             }
             if(flatCount==0) return JNI_FALSE;
