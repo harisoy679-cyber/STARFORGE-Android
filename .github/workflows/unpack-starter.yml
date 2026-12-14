@@ -326,14 +326,130 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          curl -fsSL \
-            https://samplefiles-cdn.com/image/dng/sample-raw-1600x1200.dng \
-            -o "$RUNNER_TEMP/sample-raw-1600x1200.dng"
-          echo "80d7bedf57cb6146dd56cbc3b14526962114c647fd38c678cc15f09c5642e939  $RUNNER_TEMP/sample-raw-1600x1200.dng" | sha256sum -c
+          # One synthetic Bayer DNG plus real camera-native DNG variants:
+          # Ricoh Bayer, DJI DNG, and Apple ProRAW linear DNG.
+          BASE="https://github.com/tellodaniel/revelraw-sample-raw-files/releases/download/v1"
+          cd "$RUNNER_TEMP"
+          curl -fsSL "$BASE/SHA256SUMS.txt" -o SHA256SUMS.txt
+          for sample in \
+            sample-raw-1600x1200.dng \
+            Ricoh-GR-III.DNG \
+            DJI-Mavic-3-Pro.DNG \
+            Apple-iPhone-12-Pro.DNG; do
+            case "$sample" in
+              sample-raw-1600x1200.dng)
+                curl -fsSL https://samplefiles-cdn.com/image/dng/sample-raw-1600x1200.dng -o "$sample"
+                echo "80d7bedf57cb6146dd56cbc3b14526962114c647fd38c678cc15f09c5642e939  $sample" >> local-sha256.txt
+                ;;
+              *)
+                curl -fsSL "$BASE/$sample" -o "$sample"
+                ;;
+            esac
+          done
+          grep -E ' (Ricoh-GR-III\\.DNG|DJI-Mavic-3-Pro\\.DNG|Apple-iPhone-12-Pro\\.DNG)
+
+      # 8. Uji native stacking engine sebelum membuat APK
+      - name: Run native stacking regression tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash tests/native/run.sh
+
+      # 9. Build APK
+      - name: Build STARFORGE APK
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          gradle assembleDebug \
+            --no-daemon \
+            --stacktrace
+
+      # 10. Pastikan APK tersedia
+      - name: Verify APK
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          APK="$(find app/build/outputs/apk/debug \
+            -name '*.apk' -print -quit)"
+
+          if [ -z "$APK" ]; then
+            echo "APK tidak ditemukan."
+            exit 1
+          fi
+
+          echo "APK berhasil dibuat: $APK"
+
+      # 11. Audit APK payload: verify native engine for both configured ABIs.
+      - name: Audit APK payload and native engine
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          APK="$(find app/build/outputs/apk/debug -name '*.apk' -print -quit)"
+          test -n "$APK"
+
+          echo "=== APK SIZE ==="
+          stat -c '%n %s bytes' "$APK"
+
+          echo "=== APK CONTENTS ==="
+          unzip -l "$APK"
+
+          echo "=== NATIVE LIBRARIES ==="
+          while IFS= read -r lib; do
+            bytes="$(unzip -p "$APK" "$lib" | wc -c)"
+            printf '%12s bytes  %s\n' "$bytes" "$lib"
+          done < <(unzip -Z1 "$APK" | grep -E '^lib/.*\.so$' || true)
+          echo "=== REQUIRED ENGINE LIBRARY CHECK ==="
+          for abi in arm64-v8a armeabi-v7a; do
+            if unzip -Z1 "$APK" | grep -qx "lib/$abi/libstarforge_native.so"; then
+              echo "FOUND: $abi/libstarforge_native.so"
+            else
+              echo "MISSING: $abi/libstarforge_native.so"
+              exit 1
+            fi
+          done
+
+      # 12. Package source ZIP
+      - name: Package STARFORGE source ZIP
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          mkdir -p dist
+          zip -qr dist/STARFORGE-Android-Source.zip . -x '.git/*' '.gradle/*' '*/.gradle/*' '*/build/*' 'build/*' '*/.cxx/*' 'app/src/main/cpp/third_party/libraw/lib/*' 'dist/*' 'local.properties' '*.zip' '*.apk' '*.so' '*.a' '*.o'
+          test -s dist/STARFORGE-Android-Source.zip
+          echo "Source ZIP berhasil dibuat."
+
+      # 13. Upload APK
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: STARFORGE-Android-APK
+          path: app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+          retention-days: 14
+
+      # 14. Upload source ZIP
+      - name: Upload source ZIP
+        uses: actions/upload-artifact@v4
+        with:
+          name: STARFORGE-Android-Source-ZIP
+          path: dist/STARFORGE-Android-Source.zip
+          if-no-files-found: error
+          retention-days: 14
+ SHA256SUMS.txt > camera-dng-sha256.txt
+          cat local-sha256.txt >> camera-dng-sha256.txt
+          test "$(wc -l < camera-dng-sha256.txt)" -eq 4
+          sha256sum -c camera-dng-sha256.txt
           c++ -std=c++17 -O2 tests/native/raw16_dng_smoke.cpp \
             $(pkg-config --cflags --libs libraw) \
             -o "$RUNNER_TEMP/raw16_dng_smoke"
-          "$RUNNER_TEMP/raw16_dng_smoke" "$RUNNER_TEMP/sample-raw-1600x1200.dng"
+          for sample in sample-raw-1600x1200.dng Ricoh-GR-III.DNG DJI-Mavic-3-Pro.DNG Apple-iPhone-12-Pro.DNG; do
+            echo "Testing $sample"
+            "$RUNNER_TEMP/raw16_dng_smoke" "$RUNNER_TEMP/$sample"
+          done
 
       # 8. Uji native stacking engine sebelum membuat APK
       - name: Run native stacking regression tests
