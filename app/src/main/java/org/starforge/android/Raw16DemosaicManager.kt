@@ -5,11 +5,16 @@ import android.net.Uri
 import android.provider.OpenableColumns
 import java.io.File
 import java.security.MessageDigest
+import java.util.concurrent.atomic.AtomicInteger
 
 object Raw16DemosaicManager {
 
     private const val CACHE_PREFIX = "starforge_raw16_cache_"
     private const val MAX_CACHE_BYTES = 1536L * 1024L * 1024L
+    // Amortize directory-wide LRU scans; scanning/sorting after every decoded
+    // frame causes avoidable metadata I/O in long (100+ frame) sessions.
+    private val cacheTrimCounter = AtomicInteger(0)
+    private const val CACHE_TRIM_INTERVAL = 8
 
     private fun sourceKey(context: Context, uri: Uri): String {
         var size = -1L
@@ -45,6 +50,7 @@ object Raw16DemosaicManager {
     }
 
     private fun trimCache(directory: File, keep: File, inUse: Collection<File>) {
+        if (cacheTrimCounter.incrementAndGet() % CACHE_TRIM_INTERVAL != 0) return
         val protectedPaths = (inUse + keep).mapNotNull {
             try { it.canonicalPath } catch (_: Exception) { null }
         }.toSet()
