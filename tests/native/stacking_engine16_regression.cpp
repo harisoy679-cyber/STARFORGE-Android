@@ -102,6 +102,22 @@ int main() {
  hist[10]=1;
  assert(!starforge::medianFromHistogram16(hist,2,flatMedian));
 
+ // A moving satellite/aircraft trail should be rejected per pixel after registration:
+ // each pixel is contaminated in only one of nine frames, while the sky signal stays faint.
+ constexpr std::size_t trailPixels=64, trailFrames=9;
+ std::vector<std::vector<std::uint16_t>> trailStack(trailFrames,
+     std::vector<std::uint16_t>(trailPixels*3,1000));
+ for(std::size_t frame=0;frame<trailFrames;++frame) {
+   const std::size_t trailPixel=frame*7;
+   for(std::size_t channel=0;channel<3;++channel)
+     trailStack[frame][trailPixel*3+channel]=45000;
+ }
+ p.clear(); for(const auto& f:trailStack)p.push_back(f.data());
+ std::vector<std::uint16_t> trailOut(trailPixels*3);
+ assert(starforge::stackRgbFrames16(p,trailPixels,4,trailOut.data()));
+ for(std::size_t pixel=0;pixel<trailPixels;++pixel)
+   for(std::size_t channel=0;channel<3;++channel)
+     assert(trailOut[pixel*3+channel]==1000);
  // Masked integration must ignore invalid warp borders, not average them as black.
  std::vector<std::vector<std::uint16_t>> maskedFrames={
    {1000,2000,3000, 4000,5000,6000},
