@@ -26,7 +26,14 @@ class StackingService : Service() {
             ensureChannel(this)
             val text = intent?.getStringExtra(EXTRA_TEXT) ?: "Stacking berjalan"
             val notification = buildNotification(this, text)
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
+                // Android 15+: STARFORGE is processing photo assets, not syncing network data.
+                startForeground(
+                    NOTIFICATION_ID,
+                    notification,
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROCESSING
+                )
+            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 startForeground(
                     NOTIFICATION_ID,
                     notification,
@@ -55,9 +62,9 @@ class StackingService : Service() {
         return START_NOT_STICKY
     }
 
-    // Android 15+ limits data-sync foreground services to a bounded runtime.
-    // Cancel native work before stopping so the Rust tile loop can clean its partial file.
-    override fun onTimeout(startId: Int) {
+    // Android 15+ gives media-processing foreground work a bounded runtime.
+    // Cancel native work, then stop immediately within the platform grace period.
+    override fun onTimeout(startId: Int, fgsType: Int) {
         try { NativeBridge.cancelStacking16() } catch (_: Throwable) { }
         stopSelf(startId)
     }
