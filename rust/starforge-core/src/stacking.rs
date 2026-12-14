@@ -64,7 +64,11 @@ impl Scratch{
    };
    let old=self.keep.len();let lum=&self.luminance;
    self.keep.retain(|&i|(f64::from(lum[i])-center).abs()<=limit);
-   if self.keep.len()<2{self.keep.clear();self.keep.extend(0..frames.len());break}
+   if self.keep.len()<2{
+    self.keep.clear();
+    for i in 0..frames.len(){if masks.map_or(true,|ms|ms[i][pixel]!=0){self.keep.push(i)}}
+    break
+   }
    if self.keep.len()==old{break}
   }
  }
