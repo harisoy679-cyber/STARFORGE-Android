@@ -62,3 +62,60 @@ fn masked(frames:&[&[u16]],masks:&[&[u8]],pixels:usize,method:i32,out:&mut [u16]
  *dst=value.clamp(0.0,65535.0).round() as u16;
  }}})
 }
+
+
+#[cfg(test)]
+mod tests {
+ use super::*;
+
+ fn rgb_frames(values:&[u16])->Vec<Vec<u16>> {
+  values.iter().map(|&v|vec![v,v,v]).collect()
+ }
+
+ #[test]
+ fn robust_methods_reject_single_cosmic_ray_outlier() {
+  let frames=rgb_frames(&[1000,1002,998,1001,999,1003,997,50000]);
+  let refs:Vec<&[u16]>=frames.iter().map(Vec::as_slice).collect();
+  for method in [2,3,4] {
+   let mut out=[0u16;3];
+   assert!(stack_rgb16(&refs,None,1,method,&mut out));
+   assert!(out.iter().all(|&v|v<1100),
+     "method {method} failed to reject cosmic-ray outlier: {out:?}");
+  }
+ }
+
+ #[test]
+ fn average_and_median_have_expected_linear_results() {
+  let frames=rgb_frames(&[100,200,300,400]);
+  let refs:Vec<&[u16]>=frames.iter().map(Vec::as_slice).collect();
+  let mut out=[0u16;3];
+  assert!(stack_rgb16(&refs,None,1,0,&mut out));
+  assert_eq!(out,[250;3]);
+  assert!(stack_rgb16(&refs,None,1,1,&mut out));
+  assert_eq!(out,[250;3]);
+ }
+
+ #[test]
+ fn masked_integration_ignores_rejected_frames_and_zeroes_uncovered_pixels() {
+  let frames=vec![
+   vec![100u16,100,100, 100,100,100],
+   vec![200u16,200,200, 200,200,200],
+   vec![60000u16,60000,60000, 60000,60000,60000],
+  ];
+  let masks=vec![vec![1u8,0],vec![1u8,0],vec![0u8,0]];
+  let refs:Vec<&[u16]>=frames.iter().map(Vec::as_slice).collect();
+  let mask_refs:Vec<&[u8]>=masks.iter().map(Vec::as_slice).collect();
+  let mut out=[0u16;6];
+  assert!(stack_rgb16(&refs,Some(&mask_refs),2,0,&mut out));
+  assert_eq!(out,[150,150,150,0,0,0]);
+ }
+
+ #[test]
+ fn invalid_frame_count_method_and_lengths_are_rejected() {
+  let one=[1u16,2,3];
+  let mut out=[0u16;3];
+  assert!(!stack_rgb16(&[&one],None,1,0,&mut out));
+  assert!(!stack_rgb16(&[&one,&one],None,1,99,&mut out));
+  assert!(!stack_rgb16(&[&one,&one[..2]],None,1,0,&mut out));
+ }
+}
