@@ -196,11 +196,12 @@ int main() {
    std::vector<std::uint16_t> mosaic(w*h,100);
    mosaic[6*w+6]=1000;
    // A compact PSF footprint on the same CFA phase has neighbour support.
-   for(std::size_t y : {4U,6U,8U})
-     for(std::size_t x : {4U,6U,8U})
+   for(std::size_t y : {7U,9U,11U})
+     for(std::size_t x : {7U,9U,11U})
        mosaic[y*w+x]=500;
    const std::size_t repaired=starforge::correctIsolatedBayerHotPixels(mosaic.data(),w,h);
    assert(repaired>=1);
-   assert(mosaic[6*w+6]==500); // overwritten by the supported star cluster
+   assert(mosaic[6*w+6]==100);
+   assert(mosaic[9*w+9]==500);
    assert(starforge::correctIsolatedBayerHotPixels(nullptr,w,h)==0);
  }
