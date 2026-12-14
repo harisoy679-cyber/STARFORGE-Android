@@ -1,6 +1,7 @@
 
 name: Build STARFORGE APK and Source ZIP
 # Trigger includes native and Kotlin source changes.
+# Final validation: cancellation preparation and LibRaw 0.22.3.
 
 on:
   push:
