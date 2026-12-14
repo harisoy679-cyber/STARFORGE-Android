@@ -22,3 +22,34 @@ fn run(frames:&[Vec<u16>],pixels:usize,method:i32)->Option<Vec<u16>>{
 #[test]fn invalid_arguments_rejected(){
  let f=vec![vec![1u16,2,3],vec![4,5,6]];assert!(run(&f,1,-1).is_none());assert!(run(&f,1,5).is_none());assert!(run(&f,0,0).is_none());assert!(run(&f[..1],1,0).is_none());
 }
+
+#[test]
+fn stress_2000_frames_all_five_methods() {
+    let frames = (0..2000usize)
+        .map(|frame| {
+            (0..512usize * 3)
+                .map(|sample| {
+                    if frame == 1999 && sample % 3 == 0 {
+                        50_000
+                    } else {
+                        1200 + (frame % 5) as u16
+                    }
+                })
+                .collect::<Vec<u16>>()
+        })
+        .collect::<Vec<_>>();
+    let refs: Vec<&[u16]> = frames.iter().map(|frame| frame.as_slice()).collect();
+    let mut output = vec![0u16; 512 * 3];
+    for method in 0..=4 {
+        assert!(stack_rgb16(&refs, None, 512, method, &mut output),
+            "Rust integration rejected 2,000 frames for method {method}");
+        for (sample, &value) in output.iter().enumerate() {
+            if method == 0 {
+                assert!((1200..=1300).contains(&value), "average out of range at {sample}: {value}");
+            } else {
+                assert!((1198..=1204).contains(&value),
+                    "robust result out of range at {sample}, method {method}: {value}");
+            }
+        }
+    }
+}
