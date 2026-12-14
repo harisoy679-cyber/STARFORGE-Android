@@ -580,11 +580,13 @@ object Starforge16StackingWorkflow {
             } catch (exportError: OutOfMemoryError) {
                 fits.delete()
                 enhanced.delete()
+                gradientCorrected.delete()
                 output.delete()
                 return "ERROR|Memori habis saat ekspor. File sementara dibersihkan; coba ekspor JPEG saja atau gunakan resolusi lebih rendah."
             } catch (exportError: Exception) {
                 fits.delete()
                 enhanced.delete()
+                gradientCorrected.delete()
                 output.delete()
                 return "ERROR|Stack berhasil tetapi ekspor FITS/TIFF gagal: " +
                     (exportError.message ?: "kesalahan format")
