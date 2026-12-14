@@ -153,7 +153,7 @@ Java_org_starforge_android_DssNativeBridge_measureFrameQuality(
             if (std::max(std::abs(dx), std::abs(dy)) != 4) continue;
             annulus.push_back(static_cast<double>(im.p[(size_t)(cy+dy)*im.w+(cx+dx)]));
         }
-        const double localBackground = med(annulus);
+        const double localBackground = median(annulus);
         double sum=0.0, xx=0.0, yy=0.0, xy=0.0;
         bool saturated=false;
         for (int dy=-3; dy<=3; ++dy) for (int dx=-3; dx<=3; ++dx) {
