@@ -550,11 +550,16 @@ Java_org_starforge_android_DssNativeBridge_calibrateRgbPpm16(
                     // red/green speckling seen around the calibrated image.
                     const double channelNorm=norm[i%3];
                     const double minimumUsableFlat=channelNorm*0.10;
-                    if (flatSignal >= minimumUsableFlat && channelNorm > 0.0) {
-                        // Cap correction gain at 4x. Below 10% of the channel median,
-                        // leave the LIGHT value unchanged instead of amplifying noise.
+                    if (channelNorm > 0.0 && flatSignal >= minimumUsableFlat) {
+                        // Cap correction gain at 4x in heavily vignetted but usable
+                        // regions. Below 10% of the channel median the flat contains
+                        // too little signal for a stable division; mask those pixels
+                        // to black instead of leaking uncorrected colored sensor noise
+                        // from outside the optical field into the calibrated LIGHT.
                         const double denominator=std::max(channelNorm*0.25,flatSignal);
                         value*=channelNorm/denominator;
+                    } else if (hf) {
+                        value=0.0;
                     }
                 }
                 unsigned short v=(unsigned short)std::clamp(std::round(value),0.0,65535.0);
