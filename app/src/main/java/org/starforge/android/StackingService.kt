@@ -22,17 +22,23 @@ class StackingService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        ensureChannel(this)
-        val text = intent?.getStringExtra(EXTRA_TEXT) ?: "Stacking berjalan"
-        val notification = buildNotification(this, text)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            startForeground(
-                NOTIFICATION_ID,
-                notification,
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
-            )
-        } else {
-            startForeground(NOTIFICATION_ID, notification)
+        try {
+            ensureChannel(this)
+            val text = intent?.getStringExtra(EXTRA_TEXT) ?: "Stacking berjalan"
+            val notification = buildNotification(this, text)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                startForeground(
+                    NOTIFICATION_ID,
+                    notification,
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
+                )
+            } else {
+                startForeground(NOTIFICATION_ID, notification)
+            }
+        } catch (_: Exception) {
+            running = false
+            stopSelf(startId)
+            return START_NOT_STICKY
         }
         if (wakeLock == null) {
             try {
