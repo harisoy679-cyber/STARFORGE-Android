@@ -527,9 +527,23 @@ object Starforge16StackingWorkflow {
                     (missingBeforeIntegration.index + 1) + "/" + alignedLights.size +
                     "): " + missing.absolutePath
             }
-            val result = RgbStacking16Manager.stack(alignedLights, output, method) { fraction ->
-                onProgress("Integrasi Rust: ${(fraction * 100f).toInt().coerceIn(0, 100)}%")
-            }
+            // Size Rust tiles from the device's app memory class and currently
+            // available RAM. Larger tiles reduce per-frame seeks and tile setup for
+            // 1K-5K frame runs, while the cap avoids consuming the whole app heap.
+            val activityManager = context.getSystemService(Context.ACTIVITY_SERVICE) as? android.app.ActivityManager
+            val memoryInfo = android.app.ActivityManager.MemoryInfo()
+            activityManager?.getMemoryInfo(memoryInfo)
+            val memoryClassMb = activityManager?.memoryClass ?: 128
+            val availableMb = (memoryInfo.availMem / (1024L * 1024L)).toInt().coerceAtLeast(24)
+            val stackBudgetMb = minOf(memoryClassMb / 4, availableMb / 8).coerceIn(24, 128)
+            onProgress("Mengatur buffer stacking: " + stackBudgetMb + " MB untuk " + alignedLights.size + " frame")
+            val result = RgbStacking16Manager.stack(
+                alignedLights, output, method,
+                onProgress = { fraction ->
+                    onProgress("Integrasi Rust: ${(fraction * 100f).toInt().coerceIn(0, 100)}%")
+                },
+                memoryBudgetMb = stackBudgetMb
+            )
             if (!result.startsWith("OK|")) { output.delete(); return result }
             // Reuse the completed master for the final live-preview refresh; do not
             // run another full integration merely to display the final frame count.
