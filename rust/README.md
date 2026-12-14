@@ -23,8 +23,9 @@ Layer contract:
 2. Android NDK builds for arm64-v8a and armeabi-v7a, then JNI adapter.
 3. Tiled image-buffer API and memory/performance benchmarks on Android.
 4. Port isolated post-processing and layer operations, validating against C++.
-5. Port calibration and stacking only after numerical parity tests.
-6. Port RAW/DNG and registration last; retain fallback until device tests pass.
+5. Rust now owns the production 16-bit RGB integration kernel; C++ JNI and file/tile orchestration remain compatibility layers. Keep the legacy C++ kernel in host regression tests until parity and device validation are complete.
+6. Port calibration and post-processing one operation at a time, with numerical parity tests.
+7. Port RAW/DNG and star registration last; retain fallback until device tests pass.
 
 Do not remove C++ sources or change production call sites merely because the Rust
 crate compiles on a desktop host.
@@ -40,3 +41,17 @@ linked Rust compositor with a small RGB32F sample.
 
 This stage proves Android ABI compilation and native linking in CI; it does not
 claim measured device performance or replace production stacking paths.
+
+
+## Stage 3 — Rust 16-bit RGB integration
+
+The Android starforge_native library now calls the Rust sf_stack_rgb16
+kernel through a small C++ compatibility shim. The existing JNI entry points,
+PPM16 tile reader, masks, and Kotlin workflow remain unchanged. This keeps the
+migration boundary narrow while the five integration methods move to Rust.
+
+CI runs Rust unit/regression tests, including a 2,000-frame compact stress case,
+then cross-compiles static archives for arm64-v8a and armeabi-v7a before CMake
+links the Android library. The C++ implementation remains available to host
+regression tests for differential comparison. This does not yet migrate RAW,
+calibration, registration, or post-processing.
