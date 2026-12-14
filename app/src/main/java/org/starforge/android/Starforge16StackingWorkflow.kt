@@ -57,6 +57,10 @@ object Starforge16StackingWorkflow {
 
     private fun cacheKey(label: String, files: List<File>): String {
         val source = buildString {
+            // Bump this whenever master-frame construction semantics change.
+            // Prevents old Average-only masters from being silently reused after
+            // switching to robust outlier rejection.
+            append("STARFORGE_MASTER_CALIBRATION_V2|")
             append(label)
             files.forEach { file ->
                 append('|').append(file.canonicalPath)
@@ -290,12 +294,14 @@ object Starforge16StackingWorkflow {
                     return target
                 }
                 val working = File(cacheDir, "working_" + System.nanoTime() + ".ppm")
-                // Mean integration is appropriate for calibration masters: it
-                // suppresses uncorrelated sensor noise while preserving the linear
-                // response. The content-addressed cache avoids repeating this pass.
-                onProgress("Menyusun master " + label.uppercase() + " (" + files.size + " frame)")
+                // Robust calibration masters reject transient hot pixels, cosmic
+                // rays and occasional frame defects instead of allowing them to bias
+                // every calibrated LIGHT. The native implementation falls back to
+                // averaging when fewer than three source frames are available.
+                onProgress("Menyusun master " + label.uppercase() +
+                    " dengan Median Kappa-Sigma (" + files.size + " frame)")
                 val result = RgbStacking16Manager.stack(
-                    files, working, RgbStackingManager.METHOD_AVERAGE
+                    files, working, RgbStackingManager.METHOD_MEDIAN_KAPPA_SIGMA_CLIPPING
                 )
                 if (!result.startsWith("OK|") || !working.isFile || working.length() <= 0L) {
                     working.delete()
