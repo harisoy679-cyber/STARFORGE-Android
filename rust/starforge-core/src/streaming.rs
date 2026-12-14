@@ -199,7 +199,10 @@ fn read_tile(f: &mut File, meta: &Ppm16, y: usize, x: usize, rows: usize, cols: 
 
 pub fn stack_ppm16_files(paths: &[PathBuf], output: &Path, method: i32) -> Result<(usize, usize), StreamError> {
     if paths.len() < 2 || !(0..=4).contains(&method) { return Err(StreamError::InvalidInput); }
-    STACK_CANCELLED.store(false, Ordering::Release);
+    // Cancellation/progress are initialized only by sf_prepare_stack_rgb16().
+    // Never clear cancellation here: the user may cancel after preparation but
+    // before this function begins executing on the JNI worker.
+    if STACK_CANCELLED.load(Ordering::Acquire) { return Err(StreamError::Cancelled); }
     STACK_PROGRESS_BITS.store(0.0f32.to_bits(), Ordering::Release);
     // Reject aliases/symlinks that would make the output overwrite an input frame.
     let normalized_output = if output.exists() {
@@ -289,14 +292,24 @@ pub fn stack_ppm16_files(paths: &[PathBuf], output: &Path, method: i32) -> Resul
                     output_bytes[i * 2 + 1] = b[1];
                 }
                 let row_bytes = cols.checked_mul(6).ok_or(StreamError::Overflow)?;
-                for row in 0..rows {
+                if x == 0 && cols == width {
+                    // Full-width tiles are contiguous in the PPM file. One seek and
+                    // one buffered write avoid a seek/write syscall for every row.
                     let dst_offset = pixel_offset
-                        .checked_add((((y + row).checked_mul(width).ok_or(StreamError::Overflow)? + x)
-                        .checked_mul(6).ok_or(StreamError::Overflow)?) as u64)
+                        .checked_add(y.checked_mul(row_bytes).ok_or(StreamError::Overflow)? as u64)
                         .ok_or(StreamError::Overflow)?;
                     out.seek(SeekFrom::Start(dst_offset)).map_err(|_| StreamError::WriteOutput)?;
-                    let start = row * row_bytes;
-                    out.write_all(&output_bytes[start..start + row_bytes]).map_err(|_| StreamError::WriteOutput)?;
+                    out.write_all(&output_bytes[..byte_count]).map_err(|_| StreamError::WriteOutput)?;
+                } else {
+                    for row in 0..rows {
+                        let dst_offset = pixel_offset
+                            .checked_add((((y + row).checked_mul(width).ok_or(StreamError::Overflow)? + x)
+                            .checked_mul(6).ok_or(StreamError::Overflow)?) as u64)
+                            .ok_or(StreamError::Overflow)?;
+                        out.seek(SeekFrom::Start(dst_offset)).map_err(|_| StreamError::WriteOutput)?;
+                        let start = row * row_bytes;
+                        out.write_all(&output_bytes[start..start + row_bytes]).map_err(|_| StreamError::WriteOutput)?;
+                    }
                 }
                 completed_tiles += 1;
                 STACK_PROGRESS_BITS.store((completed_tiles as f32 / total_tiles as f32).to_bits(), Ordering::Release);
