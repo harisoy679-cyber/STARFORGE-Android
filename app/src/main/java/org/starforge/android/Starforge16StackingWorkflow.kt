@@ -539,18 +539,35 @@ object Starforge16StackingWorkflow {
             }
             val result = RgbStacking16Manager.stack(alignedLights, output, method)
             if (!result.startsWith("OK|")) { output.delete(); return result }
-            // Apply restrained, edge-aware denoising after integration. The native
-            // pass streams three scanlines only: chroma speckle is reduced more
-            // strongly than luminance so faint nebula structure and star edges remain.
-            // Keep the untouched integrated master as a fallback if denoising fails.
-            onProgress("Mengurangi noise warna dan luminance secara edge-aware")
-            val exportSource = output
+            // Correct spatial background gradients before denoising/export.
+            // Previously the output file was created but this native operation
+            // was never called, so the exported master retained the gradient.
+            val gradientCorrected = File(output.parentFile, output.nameWithoutExtension + "_gradient.ppm")
+            onProgress("Mengoreksi gradien background")
+            val backgroundApplied = try {
+                AstroPostProcessing.removeBackgroundGradient16(
+                    output.absolutePath, gradientCorrected.absolutePath, 64, 0.65
+                )
+            } catch (_: Throwable) { false }
+            val exportSource = if (backgroundApplied &&
+                gradientCorrected.isFile && gradientCorrected.length() > 32L) {
+                gradientCorrected
+            } else {
+                gradientCorrected.delete()
+                output
+            }
+
+            // The current native denoiser is chroma-oriented, not a complete
+            // luminance denoiser. Preserve the untouched linear master as fallback.
+            onProgress("Mengurangi noise warna")
             val enhanced = File(output.parentFile, output.nameWithoutExtension + "_denoised.ppm")
             val denoiseApplied = try {
-                AstroPostProcessing.denoiseChroma16(output.absolutePath, enhanced.absolutePath, 0.55)
+                AstroPostProcessing.denoiseChroma16(
+                    exportSource.absolutePath, enhanced.absolutePath, 0.55
+                )
             } catch (_: Throwable) { false }
-            val finalSource = if (denoiseApplied && enhanced.isFile && enhanced.length() > 32L) enhanced else output
-            val gradientCorrected = File(output.parentFile, output.nameWithoutExtension + "_gradient.ppm")
+            if (!denoiseApplied || !enhanced.isFile || enhanced.length() <= 32L) enhanced.delete()
+            val finalSource = if (denoiseApplied && enhanced.isFile && enhanced.length() > 32L) enhanced else exportSource
             val fits = File(context.getExternalFilesDir(null) ?: context.filesDir,
                 "STARFORGE_16BIT_" + System.currentTimeMillis() + ".fits")
             var tiffGalleryResult = "TIFF:NOT_SAVED"
@@ -598,7 +615,7 @@ object Starforge16StackingWorkflow {
                 // selected result. Remove it only when denoising failed.
                 if (finalSource != enhanced && enhanced.exists()) enhanced.delete()
                 if (finalSource != output && output.exists()) output.delete()
-                if (gradientCorrected.exists()) gradientCorrected.delete()
+                if (finalSource != gradientCorrected && gradientCorrected.exists()) gradientCorrected.delete()
                         }
             "OK|OUTPUT:" + finalSource.absolutePath + "|REGISTERED:" + registrationReports.joinToString(",") +
                 "|CROP:" + crop.width + "x" + crop.height +
