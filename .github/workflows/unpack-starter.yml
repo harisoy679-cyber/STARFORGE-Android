@@ -3,9 +3,12 @@ name: Build STARFORGE APK and Source ZIP
 # Trigger includes native and Kotlin source changes.
 
 on:
+  # Run the full validation pipeline for feature branches as well as main.
+  # This ensures optimization PRs are tested before they are merged.
   push:
-    branches: [ main ]
+    branches: [ "**" ]
     paths:
+
       - "*.zip"
       - "app/**"
       - "app/src/main/cpp/**"
@@ -16,6 +19,8 @@ on:
       - "settings.gradle.kts"
       - "gradle.properties"
       - ".github/workflows/unpack-starter.yml"
+  pull_request:
+    branches: [ "**" ]
   workflow_dispatch:
 
 permissions:
