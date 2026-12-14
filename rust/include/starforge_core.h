@@ -22,6 +22,11 @@ void sf_prepare_stack_rgb16(void);
 void sf_cancel_stack_rgb16(void);
 float sf_stack_rgb16_progress(void);
 void sf_set_stack_rgb16_memory_budget_mb(int32_t megabytes);
+// Apply one RGB16 calibration row. Flags: bit0 DARK, bit1 FLAT, bit2 BIAS.
+int32_t sf_calibrate_rgb16(const uint16_t* light, const uint16_t* dark,
+                           const uint16_t* flat, const uint16_t* bias,
+                           const double* channel_norm, size_t sample_count,
+                           uint32_t flags, uint16_t* output);
 const char* sf_core_version(void);
 #ifdef __cplusplus
 }
