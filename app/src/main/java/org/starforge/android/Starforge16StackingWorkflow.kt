@@ -498,8 +498,11 @@ object Starforge16StackingWorkflow {
             if (onLivePreview != null && alignedLights.size >= 2) {
                 val livePreview = File(context.cacheDir, "starforge_live_preview_" + System.nanoTime() + ".ppm")
                 temporary.add(livePreview)
-                val milestones = (2..alignedLights.size step maxOf(1, alignedLights.size / 8)).toMutableSet()
-                milestones.add(alignedLights.size)
+                // Full-frame integration is expensive on mobile: rebuilding an
+                // average from 1/8-step milestones repeatedly performs near-quadratic
+                // work for large sessions. Use at most three useful checkpoints.
+                val milestones = sortedSetOf(2, maxOf(2, alignedLights.size / 2), alignedLights.size)
+                    .filter { it <= alignedLights.size }
                 for (count in milestones.sorted()) {
                     onProgress("Live stacking: memperbarui preview " + count + "/" + alignedLights.size)
                     val previewResult = RgbStacking16Manager.stack(
