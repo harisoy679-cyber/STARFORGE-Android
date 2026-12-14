@@ -1,5 +1,5 @@
 #include <jni.h>
-#include "calibration_math16.h"
+#include "starforge_core.h"
 #include <algorithm>
 #include <array>
 #include <cctype>
@@ -220,7 +220,7 @@ Java_org_starforge_android_DssNativeBridge_calibratePgm(JNIEnv* e,jobject,jstrin
     std::array<uint64_t,65536> histogram{};
     for(size_t i=0;i<f.p.size();i++) { const uint16_t v=f.p[i]>b.p[i] ? (uint16_t)(f.p[i]-b.p[i]) : 0; ++histogram[v]; }
     const uint64_t total=(uint64_t)f.p.size(); double norm=0.0;
-    if(!starforge::medianFromHistogram16(histogram,total,norm)||norm<=0.0)return JNI_FALSE;
+    if(sf_median_from_histogram16(histogram.data(),total,&norm)!=0||norm<=0.0)return JNI_FALSE;
     Pgm16 o{l.w,l.h,std::vector<uint16_t>(l.p.size())};
     for(size_t i=0;i<o.p.size();i++){
         double denom=std::max(1.0,(double)f.p[i]-b.p[i]);
