@@ -1,4 +1,5 @@
 #include <jni.h>
+#include "starforge_core.h"
 #include <algorithm>
 #include <array>
 #include <cmath>
