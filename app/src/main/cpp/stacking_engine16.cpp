@@ -247,10 +247,17 @@ bool stackRgbFrames16Masked(
         filtered.reserve(frames.size());
         deviations.reserve(frames.size());
         for (std::size_t pixel = begin; pixel < end; ++pixel) {
-            samples.clear();
-            for (std::size_t frame = 0; frame < frames.size(); ++frame)
-                if (masks[frame][pixel] != 0) samples.push_back(0);
-            if (samples.empty()) {
+            // Check coverage once. The previous code built a temporary vector
+            // of dummy zeros, then cleared it, adding one allocation-capable
+            // sample pass per pixel before the three real channel passes.
+            bool hasValidSample = false;
+            for (std::size_t frame = 0; frame < frames.size(); ++frame) {
+                if (masks[frame][pixel] != 0) {
+                    hasValidSample = true;
+                    break;
+                }
+            }
+            if (!hasValidSample) {
                 output[pixel * 3] = output[pixel * 3 + 1] = output[pixel * 3 + 2] = 0;
                 continue;
             }
