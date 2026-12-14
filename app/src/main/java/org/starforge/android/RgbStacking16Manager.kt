@@ -43,6 +43,10 @@ object RgbStacking16Manager {
             }
 
             val paths = canonicalPaths.toTypedArray()
+            // Reset progress/cancellation before starting the poller; cancellation after
+            // this point is never overwritten by the Rust stack entry point.
+            NativeBridge.prepareStacking16()
+            onProgress?.invoke(0f)
 
             val poller = onProgress?.let { callback ->
                 Thread {
