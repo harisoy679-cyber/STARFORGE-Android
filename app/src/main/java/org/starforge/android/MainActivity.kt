@@ -877,6 +877,8 @@ class MainActivity : Activity() {
             cancelStackRequested = true
             inspectionStatus.text = "Meminta pembatalan… menunggu tahap aman berikutnya"
             process16Button.text = "CANCELLING…"
+            // JNI work cannot observe Thread.interrupt(); signal the Rust tile loop too.
+            try { NativeBridge.cancelStacking16() } catch (_: Throwable) { }
             activeStackThread?.interrupt()
             return
         }
@@ -905,8 +907,13 @@ class MainActivity : Activity() {
             return
         }
 
+        if (activeStackThread != null || StackingService.running) {
+            Toast.makeText(this, "Stacking masih berjalan.", Toast.LENGTH_LONG).show()
+            return
+        }
         cancelStackRequested = false
         sessionPrefs.edit().putBoolean("stacking_active", true).apply()
+        StackingService.start(applicationContext, "Stacking 16-bit dimulai…")
         process16Button.isEnabled = true
         process16Button.text = "CANCEL PROCESSING"
 
@@ -925,13 +932,19 @@ class MainActivity : Activity() {
                 frames[FrameType.FLAT].orEmpty().toList(),
                 frames[FrameType.BIAS].orEmpty().toList(),
                 onProgress = { stage ->
+                    StackingService.update(applicationContext, stage)
                     runOnUiThread {
                         if (!isFinishing && !isDestroyed) inspectionStatus.text = stage
                     }
                 },
                 outputTreeUri = outputFolderUri
                 )
+            } catch (error: InterruptedException) {
+                "CANCELLED|${error.message ?: "Proses stacking dibatalkan"}"
+            } catch (error: Exception) {
+                "ERROR|${error.message ?: "Stacking 16-bit gagal"}"
             } finally {
+                StackingService.stop(applicationContext)
                 activeStackThread = null
                 sessionPrefs.edit().putBoolean("stacking_active", false).apply()
                 Thread.interrupted() // clear cancellation flag before executor reuse
@@ -1656,7 +1669,19 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
-        inspectionExecutor.shutdownNow()
+        if (activeStackThread != null && !isFinishing) {
+            // Preserve the active worker across non-user Activity teardown.
+            inspectionExecutor.shutdown()
+        } else {
+            if (activeStackThread != null) {
+                cancelStackRequested = true
+                try { NativeBridge.cancelStacking16() } catch (_: Throwable) { }
+            } else if (StackingService.running) {
+                // The Activity may be destroyed after scheduling but before the worker starts.
+                StackingService.stop(applicationContext)
+            }
+            inspectionExecutor.shutdownNow()
+        }
         super.onDestroy()
     }
 

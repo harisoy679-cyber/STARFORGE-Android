@@ -8,8 +8,12 @@ object RgbStacking16Manager {
     fun stack(
         inputFiles: List<File>,
         outputFile: File,
-        method: Int
+        method: Int,
+        onProgress: ((Float) -> Unit)? = null,
+        memoryBudgetMb: Int = 32
     ): String {
+
+        if (Thread.currentThread().isInterrupted) throw InterruptedException("Proses stacking dibatalkan")
 
         if (inputFiles.size < 2) {
             return "ERROR|Minimal dua foto diperlukan"
@@ -40,15 +44,37 @@ object RgbStacking16Manager {
             }
 
             val paths = canonicalPaths.toTypedArray()
+            // Reset progress/cancellation before starting the poller; cancellation after
+            // this point is never overwritten by the Rust stack entry point.
+            NativeBridge.setStackMemoryBudgetMb(memoryBudgetMb.coerceIn(8, 128))
+            NativeBridge.prepareStacking16()
+            onProgress?.invoke(0f)
 
-            val result = NativeBridge.stackRgbPpm16Files(
-                paths,
-                outputFile.absolutePath,
-                method
-            )
+            val poller = onProgress?.let { callback ->
+                Thread {
+                    try {
+                        while (!Thread.currentThread().isInterrupted) {
+                            callback(NativeBridge.stackingProgress16().coerceIn(0f, 1f))
+                            Thread.sleep(400)
+                        }
+                    } catch (_: InterruptedException) {
+                    } catch (_: Throwable) {
+                    }
+                }.apply { name = "STARFORGE-stack-progress"; isDaemon = true; start() }
+            }
+            val result = try {
+                NativeBridge.stackRgbPpm16Files(paths, outputFile.absolutePath, method)
+            } finally {
+                poller?.interrupt()
+            }
+
+            if (result.startsWith("CANCELLED|")) {
+                outputFile.delete()
+                throw InterruptedException("Proses stacking dibatalkan")
+            }
 
             if (!result.startsWith("OK|")) {
-                outputFile.delete()
+                // Keep any previous valid output intact; Rust writes to a unique temporary file.
                 return result
             }
 
@@ -59,6 +85,8 @@ object RgbStacking16Manager {
 
             "$result|${outputFile.length()}"
 
+        } catch (error: InterruptedException) {
+            throw error
         } catch (error: UnsatisfiedLinkError) {
             "ERROR|Native 16-bit stacking engine tidak tersedia"
         } catch (error: Exception) {

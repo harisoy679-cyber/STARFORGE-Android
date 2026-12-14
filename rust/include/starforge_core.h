@@ -13,10 +13,15 @@ bool sf_stack_rgb16(const uint16_t* const* frames, const uint8_t* const* masks,
                     uint16_t* output);
 // Out-of-core PPM16 file stacking. Paths are UTF-8 C strings.
 // Status: 0 success, 1 invalid input, 2 input error, 3 output error,
-// 4 stacking kernel error, 5 atomic publish error.
+// 4 stacking kernel error, 5 atomic publish error, 6 cancelled, 7 memory budget error.
 int32_t sf_stack_rgb16_ppm_files(const char* const* input_paths,
                                  size_t frame_count, const char* output_path,
                                  int32_t method);
+// Call prepare once before each stack. Cancellation is observed between safe tile/frame boundaries.
+void sf_prepare_stack_rgb16(void);
+void sf_cancel_stack_rgb16(void);
+float sf_stack_rgb16_progress(void);
+void sf_set_stack_rgb16_memory_budget_mb(int32_t megabytes);
 const char* sf_core_version(void);
 #ifdef __cplusplus
 }

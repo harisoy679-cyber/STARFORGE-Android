@@ -110,7 +110,7 @@ object Ppm16PreviewLoader {
             val c = pixels[i]; val r = (c shr 16) and 255
             val g = (c shr 8) and 255; val b = c and 255
             val y = 0.299 * r + 0.587 * g + 0.114 * b
-            val weight = ((190.0 - y) / 80.0).coerceIn(0.0, 1.0)
+            val weight = ((190.0 - y) / 80.0).coerceIn(0.0, 1.0) * 0.55
             val cbMix = cb[i] * (1.0 - weight) + cbBlur[i] * weight
             val crMix = cr[i] * (1.0 - weight) + crBlur[i] * weight
             val nr = y + crMix; val nb = y + cbMix
@@ -169,13 +169,13 @@ object Ppm16PreviewLoader {
                 }
             }
             // Keep the low black percentile to avoid crushing faint nebulosity.
-            val black = percentile(histogram, histogramCount, 0.005)
+            val black = percentile(histogram, histogramCount, 0.001)
             val white = percentile(histogram, histogramCount, 0.9995)
                 .coerceAtLeast(black + 512).coerceAtMost(65535)
             val range = (white - black).toDouble().coerceAtLeast(512.0)
             // Asinh is a standard astronomical display stretch: it lifts faint
             // nebulosity while compressing bright stars more gently than gamma.
-            val stretchStrength = 10.0
+            val stretchStrength = 14.0
             fun asinh(value: Double): Double = ln(value + sqrt(value * value + 1.0))
             val denominator = asinh(stretchStrength)
             fun display(value: Int): Int {
@@ -284,7 +284,7 @@ object Ppm16PreviewLoader {
                                 ((sumG / sumW).toInt().coerceIn(0,255) shl 8) or
                                 (sumB / sumW).toInt().coerceIn(0,255)
                             // Gentle blend: avoid waxy backgrounds or erased filaments.
-                            val amount = 0.35
+                            val amount = 0.20
                             fun mix(shift: Int): Int {
                                 val a = (center shr shift) and 0xFF
                                 val b = (smooth shr shift) and 0xFF

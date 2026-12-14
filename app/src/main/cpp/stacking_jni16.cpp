@@ -166,6 +166,8 @@ Java_org_starforge_android_NativeBridge_stackRgbPpm16Files(
                 case 3: reason = "Cannot create or write PPM16 output"; break;
                 case 4: reason = "Rust 16-bit stacking kernel failed"; break;
                 case 5: reason = "Cannot atomically publish completed output"; break;
+                case 6: return makeResult16(env, "CANCELLED|Proses stacking dibatalkan");
+                case 7: reason = "Batas memori terlalu kecil untuk jumlah frame"; break;
             }
             return makeResult16(env, std::string("ERROR|") + reason);
         }
@@ -181,6 +183,26 @@ Java_org_starforge_android_NativeBridge_stackRgbPpm16Files(
         std::remove((output + ".part").c_str());
         return makeResult16(env, "ERROR|Unexpected Rust streaming bridge failure");
     }
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_org_starforge_android_NativeBridge_prepareStacking16(JNIEnv*, jobject) {
+    sf_prepare_stack_rgb16();
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_org_starforge_android_NativeBridge_cancelStacking16(JNIEnv*, jobject) {
+    sf_cancel_stack_rgb16();
+}
+
+extern "C" JNIEXPORT jfloat JNICALL
+Java_org_starforge_android_NativeBridge_stackingProgress16(JNIEnv*, jobject) {
+    return sf_stack_rgb16_progress();
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_org_starforge_android_NativeBridge_setStackMemoryBudgetMb(JNIEnv*, jobject, jint megabytes) {
+    sf_set_stack_rgb16_memory_budget_mb(megabytes);
 }
 
 

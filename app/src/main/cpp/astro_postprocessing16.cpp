@@ -57,7 +57,7 @@ std::uint16_t percentile(std::vector<std::uint16_t>& v, double q) {
 extern "C" JNIEXPORT jboolean JNICALL
 Java_org_starforge_android_AstroPostProcessing_removeBackgroundGradient16(
     JNIEnv* env,jobject,jstring inputPath,jstring outputPath,jint gridSize,jdouble strength) {
-    if(!inputPath||!outputPath||gridSize<8||gridSize>128||
+    if(!inputPath||!outputPath||gridSize<8||gridSize>256||
        !std::isfinite(strength)||strength<0.0||strength>1.5) return JNI_FALSE;
     const char* inChars=env->GetStringUTFChars(inputPath,nullptr);
     const char* outChars=env->GetStringUTFChars(outputPath,nullptr);
@@ -78,20 +78,29 @@ Java_org_starforge_android_AstroPostProcessing_removeBackgroundGradient16(
     std::array<std::vector<std::uint16_t>,3> model;
     for(auto& c:model) c.resize(cols*rows);
     std::vector<unsigned char> row(w*6);
-    // Estimate a robust low-percentile sky background per cell; sparse stars
-    // and hot pixels therefore have limited influence on the gradient model.
-    for(std::size_t gy=0;gy<rows;++gy) for(std::size_t gx=0;gx<cols;++gx) {
-        std::array<std::vector<std::uint16_t>,3> samples;
-        const std::size_t x0=gx*cell,y0=gy*cell,x1=std::min(w,x0+cell),y1=std::min(h,y0+cell);
+    // Estimate each grid row in one sequential image pass. The previous
+    // cell-by-cell loop repeatedly sought and reread the same scanline for every
+    // horizontal cell; this keeps only one grid row of samples in memory while
+    // reducing random seeks by approximately the number of grid columns.
+    for(std::size_t gy=0;gy<rows;++gy) {
+        std::vector<std::array<std::vector<std::uint16_t>,3>> samples(cols);
+        const std::size_t y0=gy*cell,y1=std::min(h,y0+cell);
         for(std::size_t y=y0;y<y1;y+=4) {
-            src.file.clear(); src.file.seekg(src.pixels+static_cast<std::streamoff>(y*w*6+x0*6));
-            const std::size_t bytes=(x1-x0)*6;
-            if(!src.file.read(reinterpret_cast<char*>(row.data()),static_cast<std::streamsize>(bytes))) return JNI_FALSE;
-            for(std::size_t x=x0;x<x1;x+=4) for(int c=0;c<3;++c)
-                samples[c].push_back(read16(row.data()+(x-x0)*6+c*2));
+            src.file.clear();
+            src.file.seekg(src.pixels+static_cast<std::streamoff>(y*w*6));
+            if(!src.file.read(reinterpret_cast<char*>(row.data()),static_cast<std::streamsize>(row.size()))) return JNI_FALSE;
+            for(std::size_t x=0;x<w;x+=4) {
+                auto& cellSamples=samples[x/cell];
+                const std::size_t offset=x*6;
+                for(int channel=0;channel<3;++channel)
+                    cellSamples[channel].push_back(read16(row.data()+offset+channel*2));
+            }
         }
-        const std::size_t idx=gy*cols+gx;
-        for(int c=0;c<3;++c) model[c][idx]=percentile(samples[c],0.30);
+        for(std::size_t gx=0;gx<cols;++gx) {
+            const std::size_t idx=gy*cols+gx;
+            for(int channel=0;channel<3;++channel)
+                model[channel][idx]=percentile(samples[gx][channel],0.30);
+        }
     }
     std::array<std::uint16_t,3> global{};
     for(int c=0;c<3;++c) {
@@ -163,12 +172,12 @@ Java_org_starforge_android_AstroPostProcessing_denoiseChroma16(
         constexpr double invSigma2=1.0/(2.0*0.018*0.018*65535.0*65535.0);
         const double chromaBlend=0.72*strength;
         const double lumaBlend=0.10*strength;
+        if(!readRow(0,rows[0]) ||
+           !readRow(0,rows[1]) ||
+           !readRow(std::min<std::size_t>(1,h-1),rows[2])) {
+            out.close(); std::remove(outPath.c_str()); return JNI_FALSE;
+        }
         for(std::size_t y=0;y<h;++y) {
-            if(!readRow(y==0?0:y-1,rows[0]) ||
-               !readRow(y,rows[1]) ||
-               !readRow(std::min(h-1,y+1),rows[2])) {
-                out.close(); std::remove(outPath.c_str()); return JNI_FALSE;
-            }
             for(std::size_t x=0;x<w;++x) {
                 const std::size_t center=x*6U;
                 const double cr0=read16(rows[1].data()+center);
@@ -206,6 +215,13 @@ Java_org_starforge_android_AstroPostProcessing_denoiseChroma16(
             }
             out.write(reinterpret_cast<const char*>(outRow.data()),static_cast<std::streamsize>(rowBytes));
             if(!out) { out.close(); std::remove(outPath.c_str()); return JNI_FALSE; }
+            if(y+1<h) {
+                rows[0].swap(rows[1]);
+                rows[1].swap(rows[2]);
+                if(!readRow(std::min(h-1,y+2),rows[2])) {
+                    out.close(); std::remove(outPath.c_str()); return JNI_FALSE;
+                }
+            }
         }
         out.flush();
         if(!out) { out.close(); std::remove(outPath.c_str()); return JNI_FALSE; }

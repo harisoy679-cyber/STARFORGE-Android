@@ -2,8 +2,10 @@
 //! 2 MAD Sigma Clipping, 3 Kappa-Sigma, 4 Median Kappa-Sigma.
 use std::thread;
 pub const METHOD_MAX:i32=4;
-const PARALLEL_MIN_PIXELS:usize=32_768;
+// Large frame counts shrink memory-bounded tiles. Start parallel work at 4K
+// pixels so thousand-frame stacks do not fall back to a single worker.
 const MAX_WORKERS:usize=4;
+const PARALLEL_MIN_PIXELS:usize=4_096;
 
 fn median_twice<T:Copy+Ord+Into<u64>>(v:&mut [T])->u64{
  if v.is_empty(){return 0} let n=v.len();let mid=n/2;

@@ -362,7 +362,10 @@ object Starforge16StackingWorkflow {
             // Large runs cap detector feature counts to keep per-frame registration
             // work and temporary detector allocations bounded. The 2,500-star cap
             // still provides ample spatial coverage for the affine fit.
-            val registrationStarLimit = if (grayFiles.size >= 500) 2500 else 4000
+            // A 2,500-star cap is already used for very large runs and provides
+            // ample spatial coverage for the affine fit. Apply it from 100 frames
+            // onward to reduce detector/matcher work on common 120-frame sessions.
+            val registrationStarLimit = if (grayFiles.size >= 100) 2500 else 4000
             val quality = grayFiles.mapIndexed { index, gray ->
                 checkCancelled()
                 onProgress("Menilai kualitas frame " + (index + 1) + "/" + grayFiles.size)
@@ -488,19 +491,26 @@ object Starforge16StackingWorkflow {
             // Optional progressive integration for the Live Stacking workspace.
             // Refresh at a few milestones rather than after every frame so that
             // preview generation does not dominate the final integration time.
-            if (onLivePreview != null && alignedLights.size >= 2) {
-                val livePreview = File(context.cacheDir, "starforge_live_preview_" + System.nanoTime() + ".ppm")
-                temporary.add(livePreview)
-                val milestones = (2..alignedLights.size step maxOf(1, alignedLights.size / 8)).toMutableSet()
-                milestones.add(alignedLights.size)
-                for (count in milestones.sorted()) {
-                    onProgress("Live stacking: memperbarui preview " + count + "/" + alignedLights.size)
-                    val previewResult = RgbStacking16Manager.stack(
-                        alignedLights.take(count), livePreview, RgbStackingManager.METHOD_AVERAGE
-                    )
-                    if (previewResult.startsWith("OK|") && livePreview.isFile && livePreview.length() > 0L) {
-                        onLivePreview(livePreview, count, alignedLights.size)
-                    }
+            // A full preview integration at eight milestones repeatedly rereads the
+            // same frames (roughly 4.5x the final integration work for 120 frames).
+            // Generate one lightweight quarter-stack preview, then publish the final
+            // master after the real integration below. This keeps live feedback while
+            // limiting preview overhead to about 25% for large sessions.
+            var livePreview: File? = null
+            if (onLivePreview != null && alignedLights.size >= 8) {
+                val count = (alignedLights.size / 4).coerceIn(2, 32)
+                val preview = File(context.cacheDir, "starforge_live_preview_" + System.nanoTime() + ".ppm")
+                temporary.add(preview)
+                onProgress("Live stacking: preview awal dari " + count + "/" + alignedLights.size + " frame")
+                val previewResult = RgbStacking16Manager.stack(
+                    alignedLights.take(count), preview, RgbStackingManager.METHOD_AVERAGE
+                )
+                if (previewResult.startsWith("OK|") && preview.isFile && preview.length() > 0L) {
+                    livePreview = preview
+                    onLivePreview(preview, count, alignedLights.size)
+                } else {
+                    preview.delete()
+                    temporary.remove(preview)
                 }
             }
 
@@ -517,20 +527,39 @@ object Starforge16StackingWorkflow {
                     (missingBeforeIntegration.index + 1) + "/" + alignedLights.size +
                     "): " + missing.absolutePath
             }
-            val result = RgbStacking16Manager.stack(alignedLights, output, method)
+            // Size Rust tiles from the device's app memory class and currently
+            // available RAM. Larger tiles reduce per-frame seeks and tile setup for
+            // 1K-5K frame runs, while the cap avoids consuming the whole app heap.
+            val activityManager = context.getSystemService(Context.ACTIVITY_SERVICE) as? android.app.ActivityManager
+            val memoryInfo = android.app.ActivityManager.MemoryInfo()
+            activityManager?.getMemoryInfo(memoryInfo)
+            val memoryClassMb = activityManager?.memoryClass ?: 128
+            val availableMb = (memoryInfo.availMem / (1024L * 1024L)).toInt().coerceAtLeast(24)
+            val stackBudgetMb = minOf(memoryClassMb / 4, availableMb / 8).coerceIn(24, 128)
+            onProgress("Mengatur buffer stacking: " + stackBudgetMb + " MB untuk " + alignedLights.size + " frame")
+            val result = RgbStacking16Manager.stack(
+                alignedLights, output, method,
+                onProgress = { fraction ->
+                    onProgress("Integrasi Rust: ${(fraction * 100f).toInt().coerceIn(0, 100)}%")
+                },
+                memoryBudgetMb = stackBudgetMb
+            )
             if (!result.startsWith("OK|")) { output.delete(); return result }
-            // Apply restrained, edge-aware denoising after integration. The native
-            // pass streams three scanlines only: chroma speckle is reduced more
-            // strongly than luminance so faint nebula structure and star edges remain.
-            // Keep the untouched integrated master as a fallback if denoising fails.
-            onProgress("Mengurangi noise warna dan luminance secara edge-aware")
-            val exportSource = output
-            val enhanced = File(output.parentFile, output.nameWithoutExtension + "_denoised.ppm")
-            val denoiseApplied = try {
-                AstroPostProcessing.denoiseChroma16(output.absolutePath, enhanced.absolutePath, 0.55)
-            } catch (_: Throwable) { false }
-            val finalSource = if (denoiseApplied && enhanced.isFile && enhanced.length() > 32L) enhanced else output
-            val gradientCorrected = File(output.parentFile, output.nameWithoutExtension + "_gradient.ppm")
+            // Reuse the completed master for the final live-preview refresh; do not
+            // run another full integration merely to display the final frame count.
+            if (onLivePreview != null && output.isFile && output.length() > 0L) {
+                onLivePreview(output, alignedLights.size, alignedLights.size)
+            }
+            livePreview?.delete()
+            livePreview?.let { temporary.remove(it) }
+            // Preserve the mathematically integrated 16-bit master for export.
+            // Automatic background subtraction and chroma denoising previously
+            // modified every result, even when the user had not requested editing.
+            // Broad low-percentile background models can mistake diffuse nebula
+            // emission for sky glow, while chroma smoothing can mute faint colour.
+            // Keep both tools available in the editing pipeline, but never apply
+            // them destructively as an implicit part of stacking.
+            val finalSource = output
             val fits = File(context.getExternalFilesDir(null) ?: context.filesDir,
                 "STARFORGE_16BIT_" + System.currentTimeMillis() + ".fits")
             var tiffGalleryResult = "TIFF:NOT_SAVED"
@@ -563,11 +592,13 @@ object Starforge16StackingWorkflow {
             } catch (exportError: OutOfMemoryError) {
                 fits.delete()
                 enhanced.delete()
+                gradientCorrected.delete()
                 output.delete()
                 return "ERROR|Memori habis saat ekspor. File sementara dibersihkan; coba ekspor JPEG saja atau gunakan resolusi lebih rendah."
             } catch (exportError: Exception) {
                 fits.delete()
                 enhanced.delete()
+                gradientCorrected.delete()
                 output.delete()
                 return "ERROR|Stack berhasil tetapi ekspor FITS/TIFF gagal: " +
                     (exportError.message ?: "kesalahan format")
@@ -578,17 +609,19 @@ object Starforge16StackingWorkflow {
                 // selected result. Remove it only when denoising failed.
                 if (finalSource != enhanced && enhanced.exists()) enhanced.delete()
                 if (finalSource != output && output.exists()) output.delete()
-                if (gradientCorrected.exists()) gradientCorrected.delete()
+                if (finalSource != gradientCorrected && gradientCorrected.exists()) gradientCorrected.delete()
                         }
             "OK|OUTPUT:" + finalSource.absolutePath + "|REGISTERED:" + registrationReports.joinToString(",") +
                 "|CROP:" + crop.width + "x" + crop.height +
-                "|BACKGROUND:" + (exportSource == gradientCorrected) + "|DENOISE:" + (finalSource == enhanced) + "|FITS:" + fits.absolutePath + "|" + tiffGalleryResult + "|" + galleryResult
+                "|BACKGROUND:" + backgroundApplied + "|DENOISE:" + (finalSource == enhanced) + "|FITS:" + fits.absolutePath + "|" + tiffGalleryResult + "|" + galleryResult
         } catch (error: InterruptedException) {
             "ERROR|Proses stacking dibatalkan"
         } catch (error: OutOfMemoryError) {
             "ERROR|Memori perangkat tidak cukup pada tahap stacking/ekspor. Frame kerja akan dibersihkan; kurangi resolusi atau jumlah frame untuk sesi ini."
         } catch (error: UnsatisfiedLinkError) {
             "ERROR|Native RGB calibration engine tidak tersedia"
+        } catch (error: InterruptedException) {
+            throw error
         } catch (error: Exception) {
             "ERROR|" + (error.message ?: "Stacking 16-bit gagal")
         } finally {
