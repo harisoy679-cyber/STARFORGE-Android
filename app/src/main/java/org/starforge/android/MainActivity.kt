@@ -163,6 +163,7 @@ class MainActivity : Activity() {
         brand.addView(logo, LinearLayout.LayoutParams(dp(34), dp(34)).apply { marginEnd = dp(8) })
         brand.addView(label("STARFORGE", 18f, white, true).apply { letterSpacing = 0.08f })
         header.addView(brand)
+        header.visibility = android.view.View.GONE
         root.addView(header)
 
         val pages = LinearLayout(this).apply {
@@ -223,120 +224,60 @@ class MainActivity : Activity() {
             return body
         }
 
-        // 0 — HOME: editorial dashboard inspired by the approved Minimal Dark concept.
+        // 0 — HOME: reference-matched STARFORGE dashboard.
         val home = page()
-        val hero = LinearLayout(this).apply {
+        fun referenceCard(): LinearLayout = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(18), dp(18), dp(18), dp(18))
-            background = GradientDrawable().apply {
-                setColor(Color.rgb(24, 36, 49))
-                cornerRadius = dp(14).toFloat()
-                setStroke(dp(1), Color.rgb(48, 67, 82))
-            }
+            setPadding(dp(14), dp(12), dp(14), dp(12))
+            background = GradientDrawable().apply { setColor(Color.rgb(13,25,37)); cornerRadius = dp(15).toFloat(); setStroke(dp(1), Color.rgb(43,65,84)) }
         }
-        val heroTop = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
+        val hero = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(dp(8),dp(24),dp(8),dp(24)); background = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(Color.rgb(4,17,32),Color.rgb(10,38,59),bg)).apply { cornerRadius = dp(14).toFloat() } }
+        hero.addView(ImageView(this).apply { setImageResource(R.drawable.starforge_logo); scaleType = ImageView.ScaleType.FIT_CENTER }, LinearLayout.LayoutParams(dp(82),dp(76)))
+        val heroText = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        heroText.addView(label("STARFORGE",25f,white,true))
+        heroText.addView(label("Astrophotography Stacking",12f,muted,false), margin(0,3,0,0))
+        hero.addView(heroText, LinearLayout.LayoutParams(0,-2,1f))
+        hero.addView(label("⚙",22f,white,true).apply { setOnClickListener { navigateTo(4) } })
+        home.addView(hero, margin(0,0,0,12))
+        val libraryCard = referenceCard()
+        val libraryHead = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        libraryHead.addView(label("▱",25f,Color.rgb(40,190,238),true))
+        libraryHead.addView(label("Frame Library",17f,white,true), LinearLayout.LayoutParams(0,-2,1f).apply { marginStart = dp(9) })
+        libraryHead.addView(label("${frames.values.sumOf { it.size }} frames  ⌄",12f,white,true).apply { setOnClickListener { navigateTo(1) } })
+        libraryCard.addView(libraryHead)
+        libraryCard.addView(android.view.View(this).apply { setBackgroundColor(Color.rgb(48,66,83)) }, LinearLayout.LayoutParams(-1,dp(1)).apply { topMargin=dp(9); bottomMargin=dp(9) })
+        val stats = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val statColors = listOf(Color.rgb(36,183,240),Color.rgb(155,91,238),Color.rgb(38,211,171),Color.rgb(241,181,79))
+        FrameType.values().forEachIndexed { i,type ->
+            val col = LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; gravity=Gravity.CENTER }
+            col.addView(label("● ${type.title}",10f,statColors[i],true))
+            val count = label(frames[type].orEmpty().size.toString(),21f,white,true); col.addView(count,margin(0,6,0,0)); frameCounts[type]=count
+            stats.addView(col,LinearLayout.LayoutParams(0,-2,1f))
+            if(i<3) stats.addView(android.view.View(this).apply { setBackgroundColor(Color.rgb(54,72,91)) },LinearLayout.LayoutParams(dp(1),dp(55)))
         }
-        heroTop.addView(label("DEEP-SKY WORKSPACE", 10f, accent, true), LinearLayout.LayoutParams(0, -2, 1f))
-        heroTop.addView(label("● READY", 10f, Color.rgb(125, 185, 157), true).apply {
-            setPadding(dp(9), dp(5), dp(9), dp(5))
-            background = rounded(Color.rgb(29, 48, 43), 20)
-        })
-        hero.addView(heroTop)
-        hero.addView(label("STARFORGE", 27f, white, true), margin(0, 13, 0, 2))
-        hero.addView(label("Precision image integration for deep-sky work.", 13f, muted, false), margin(0, 0, 0, 15))
-        val heroStats = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        fun stat(value: String, caption: String): LinearLayout {
-            return LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL
-                setPadding(dp(11), dp(9), dp(11), dp(9))
-                background = rounded(Color.rgb(27, 39, 52), 11)
-                addView(label(value, 18f, white, true))
-                addView(label(caption, 9f, muted, false), margin(0, 2, 0, 0))
-            }
-        }
-        heroStats.addView(stat("16-bit", "PROCESSING"), LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = dp(7) })
-        heroStats.addView(stat("RAW", "DNG SUPPORT"), LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = dp(7) })
-        heroStats.addView(stat("4", "FRAME TYPES"), LinearLayout.LayoutParams(0, -2, 1f))
-        hero.addView(heroStats)
-        home.addView(hero, margin(0, 2, 0, 18))
-
-        home.addView(sectionTitle("YOUR SESSION"))
-        val session = card()
-        val sessionHeader = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-        }
-        val sessionInfo = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        sessionInfo.addView(label("Imported frames", 11f, muted, false))
-        totalCount = label("0 images loaded", 23f, white, true)
-        sessionInfo.addView(totalCount, margin(0, 3, 0, 0))
-        sessionHeader.addView(sessionInfo, LinearLayout.LayoutParams(0, -2, 1f))
-        sessionHeader.addView(label("LIBRARY  ›", 10f, accent, true).apply {
-            setPadding(dp(10), dp(8), dp(10), dp(8))
-            background = rounded(Color.rgb(34, 48, 62), 9)
-            setOnClickListener { navigateTo(1) }
-        })
-        session.addView(sessionHeader)
-        session.addView(label("Light · Dark · Flat · Bias", 10f, muted, false), margin(0, 8, 0, 0))
-        home.addView(session, margin(0, 0, 0, 18))
-
-        home.addView(sectionTitle("WORKSPACE"))
-        fun destinationCard(icon: String, title: String, subtitle: String, pageIndex: Int): LinearLayout {
-            val tile = LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-                setPadding(dp(11), dp(10), dp(11), dp(10))
-                background = rounded(Color.rgb(23, 33, 44), 14)
-                isClickable = true
-                isFocusable = true
-                setOnClickListener { navigateTo(pageIndex) }
-            }
-            val glyph = label(icon, 20f, accent, true).apply {
-                gravity = Gravity.CENTER
-                background = rounded(Color.rgb(31, 47, 61), 11)
-            }
-            tile.addView(glyph, LinearLayout.LayoutParams(dp(43), dp(43)))
-            val copy = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-            copy.addView(label(title, 14f, white, true))
-            copy.addView(label(subtitle, 10f, muted, false), margin(0, 3, 0, 0))
-            tile.addView(copy, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(12) })
-            tile.addView(label("›", 24f, accent, false))
-            return tile
-        }
-        val featureRow1 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        val featureRow2 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        fun featureTile(icon: String, title: String, subtitle: String, index: Int, tint: Int): LinearLayout {
-            val tile = LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL
-                gravity = Gravity.CENTER
-                setPadding(dp(10), dp(13), dp(10), dp(13))
-                background = rounded(tint, 15)
-                isClickable = true
-                isFocusable = true
-                setOnClickListener { navigateTo(index) }
-            }
-            tile.addView(label(icon, 25f, Color.rgb(82, 184, 207), true))
-            tile.addView(label(title, 13f, white, true), margin(0, 5, 0, 0))
-            tile.addView(label(subtitle, 9f, muted, false), margin(0, 3, 0, 0))
-            return tile
-        }
-        featureRow1.addView(featureTile("▤", "Stacking", "Combine your photos", 2, Color.rgb(29, 44, 58)), LinearLayout.LayoutParams(0, dp(112), 1f).apply { marginEnd = dp(7) })
-        featureRow1.addView(featureTile("✦", "Processing", "Enhance your image", 5, Color.rgb(30, 45, 59)), LinearLayout.LayoutParams(0, dp(112), 1f).apply { marginStart = dp(7) })
-        featureRow2.addView(featureTile("◉", "Live Stack", "Progressive integration", 3, Color.rgb(27, 48, 57)), LinearLayout.LayoutParams(0, dp(112), 1f).apply { marginEnd = dp(7) })
-        featureRow2.addView(featureTile("⚙", "Settings", "Configure workspace", 4, Color.rgb(34, 48, 62)), LinearLayout.LayoutParams(0, dp(112), 1f).apply { marginStart = dp(7) })
-        home.addView(featureRow1, margin(0, 0, 0, 10))
-        home.addView(featureRow2, margin(0, 0, 0, 18))
-        home.addView(destinationCard("▦", "Frame Library", "Organize light and calibration frames", 1), margin(0, 0, 0, 9))
-
-        home.addView(sectionTitle("ENGINE OVERVIEW"))
-        val statusCard = card()
-        engineStatus = label("Checking native core…", 13f, white, true)
-        statusCard.addView(engineStatus)
-        statusCard.addView(label("RAW conversion  ·  Calibration  ·  Star registration  ·  16-bit integration", 10f, muted, false), margin(0, 6, 0, 0))
-        home.addView(statusCard)
-
+        libraryCard.addView(stats); home.addView(libraryCard,margin(0,0,0,12))
+        val stack = actionButton("▱   STACK IMAGES                         ▶",Color.rgb(18,132,226)).apply { textSize=18f; setTextColor(Color.WHITE); minHeight=dp(58); background=GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,intArrayOf(Color.rgb(12,157,235),Color.rgb(27,91,219))).apply { cornerRadius=dp(15).toFloat() }; setOnClickListener { start16BitStacking() } }
+        home.addView(stack,margin(0,0,0,12))
+        val settings = referenceCard()
+        val sh = LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL; gravity=Gravity.CENTER_VERTICAL }
+        sh.addView(label("☷",23f,accent,true)); sh.addView(label("Stacking Settings",15f,white,true),LinearLayout.LayoutParams(0,-2,1f).apply { marginStart=dp(9) }); sh.addView(label("›",24f,white,false).apply { setOnClickListener { navigateTo(2) } }); settings.addView(sh)
+        settings.addView(android.view.View(this).apply { setBackgroundColor(Color.rgb(48,66,83)) },LinearLayout.LayoutParams(-1,dp(1)).apply { topMargin=dp(8); bottomMargin=dp(8) })
+        val settingRow=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL }
+        listOf("◎\nAlignment\nAuto","Σ\nMethod\nSigma Clipping","▧\nOutput\nTIFF").forEachIndexed { i,v -> settingRow.addView(label(v,11f,white,false).apply { gravity=Gravity.CENTER; textAlignment=TextView.TEXT_ALIGNMENT_CENTER; setOnClickListener { navigateTo(2) } },LinearLayout.LayoutParams(0,dp(76),1f)); if(i<2) settingRow.addView(android.view.View(this).apply { setBackgroundColor(Color.rgb(54,72,91)) },LinearLayout.LayoutParams(dp(1),dp(70))) }
+        settings.addView(settingRow); home.addView(settings,margin(0,0,0,12))
+        val status=referenceCard()
+        val statusHead=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL; gravity=Gravity.CENTER_VERTICAL }
+        statusHead.addView(label("◉",22f,accent,true)); statusHead.addView(label("Processing Status",15f,white,true),LinearLayout.LayoutParams(0,-2,1f).apply { marginStart=dp(9) }); statusHead.addView(label("● Ready",13f,Color.rgb(38,214,169),true)); status.addView(statusHead)
+        status.addView(android.view.View(this).apply { setBackgroundColor(Color.rgb(48,66,83)) },LinearLayout.LayoutParams(-1,dp(1)).apply { topMargin=dp(8); bottomMargin=dp(10) })
+        val sr=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL; gravity=Gravity.CENTER_VERTICAL }
+        sr.addView(label("0%",23f,white,true).apply { gravity=Gravity.CENTER; background=GradientDrawable().apply { shape=GradientDrawable.OVAL; setColor(bg); setStroke(dp(9),Color.rgb(48,66,87)) } },LinearLayout.LayoutParams(dp(108),dp(108)).apply { marginEnd=dp(14) })
+        sr.addView(android.view.View(this).apply { setBackgroundColor(Color.rgb(41,169,215)) },LinearLayout.LayoutParams(dp(1),dp(100)))
+        val si=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; setPadding(dp(12),0,0,0) }
+        si.addView(label("▧  ${frames[FrameType.LIGHT].orEmpty().size} LIGHT frames",11f,white,false)); si.addView(label("◷  Elapsed : 00:00:00",11f,white,false),margin(0,7,0,0)); si.addView(label("▦  Memory : -- MB",11f,white,false),margin(0,7,0,0)); si.addView(label("ϟ  Engine : Rust Core",11f,white,false),margin(0,7,0,0)); sr.addView(si,LinearLayout.LayoutParams(0,-2,1f)); status.addView(sr,margin(0,9,0,0)); home.addView(status,margin(0,0,0,12))
+        val logs=referenceCard(); val lh=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL; gravity=Gravity.CENTER_VERTICAL }
+        lh.addView(label("▤",22f,accent,true)); lh.addView(label("Processing Log",14f,white,true),LinearLayout.LayoutParams(0,-2,1f).apply { marginStart=dp(9) }); lh.addView(label("View All  ›",11f,muted,false).apply { setOnClickListener { navigateTo(2) } }); logs.addView(lh)
+        logs.addView(android.view.View(this).apply { setBackgroundColor(Color.rgb(48,66,83)) },LinearLayout.LayoutParams(-1,dp(1)).apply { topMargin=dp(8); bottomMargin=dp(8) })
+        logs.addView(label("STARFORGE v1.0.0\nReady to stack images...\nLoaded ${frames.values.sumOf { it.size }} frames.",10f,Color.rgb(99,203,221),false).apply { typeface=Typeface.MONOSPACE }); home.addView(logs,margin(0,0,0,8))
         // 1 — FRAME LIBRARY
         val framePage = page()
         framePage.addView(pageHeading("Frame Library", "Organize source and calibration frames"))
@@ -717,8 +658,10 @@ class MainActivity : Activity() {
             setPadding(dp(8), dp(6), dp(8), dp(6))
             setBackgroundColor(Color.rgb(14, 20, 28))
         }
-        val navLabels = listOf("Home", "Frames", "Stack", "Live", "Settings", "Edit")
+        val navLabels = listOf("⌂\nHome", "▱\nLibrary", "▥\nProcessing", "ⓘ\nAbout")
+        val navPageIndices = listOf(0, 1, 2, 4)
         navLabels.forEachIndexed { index, name ->
+            val pageIndex = navPageIndices[index]
             val item = TextView(this).apply {
                 text = name
                 textSize = 10f
@@ -726,7 +669,7 @@ class MainActivity : Activity() {
                 setTextColor(if (index == 0) white else muted)
                 setPadding(dp(3), dp(12), dp(3), dp(12))
                 background = rounded(if (index == 0) Color.rgb(37, 51, 65) else Color.TRANSPARENT, 9)
-                setOnClickListener { navigateTo(index) }
+                setOnClickListener { navigateTo(pageIndex) }
             }
             nav.addView(item, LinearLayout.LayoutParams(0, -2, 1f).apply {
                 setMargins(dp(2), 0, dp(2), 0)
