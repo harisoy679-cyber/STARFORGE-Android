@@ -939,6 +939,10 @@ class MainActivity : Activity() {
                 },
                 outputTreeUri = outputFolderUri
                 )
+            } catch (error: InterruptedException) {
+                "CANCELLED|${error.message ?: "Proses stacking dibatalkan"}"
+            } catch (error: Exception) {
+                "ERROR|${error.message ?: "Stacking 16-bit gagal"}"
             } finally {
                 StackingService.stop(applicationContext)
                 activeStackThread = null
