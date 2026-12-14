@@ -359,7 +359,7 @@ jobs:
           ./configure --enable-jpeg --enable-zlib --disable-openmp --disable-lcms --disable-examples
           make -j2
           cd "$RUNNER_TEMP"
-          c++ -std=c++17 -O2 tests/native/raw16_dng_smoke.cpp \
+          c++ -std=c++17 -O2 "$GITHUB_WORKSPACE/tests/native/raw16_dng_smoke.cpp" \
             -I"$HOST_LIBRAW" "$HOST_LIBRAW/lib/.libs/libraw.a" -ljpeg -lz \
             -o "$RUNNER_TEMP/raw16_dng_smoke"
           for sample in sample-raw-1600x1200.dng Ricoh-GR-III.DNG DJI-Mavic-3-Pro.DNG Apple-iPhone-12-Pro.DNG; do
