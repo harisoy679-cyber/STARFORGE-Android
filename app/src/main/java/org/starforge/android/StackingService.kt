@@ -55,6 +55,13 @@ class StackingService : Service() {
         return START_NOT_STICKY
     }
 
+    // Android 15+ limits data-sync foreground services to a bounded runtime.
+    // Cancel native work before stopping so the Rust tile loop can clean its partial file.
+    override fun onTimeout(startId: Int) {
+        try { NativeBridge.cancelStacking16() } catch (_: Throwable) { }
+        stopSelf(startId)
+    }
+
     override fun onDestroy() {
         wakeLock?.let { if (it.isHeld) it.release() }
         wakeLock = null
