@@ -199,10 +199,10 @@ pub fn stack_ppm16_files(paths: &[PathBuf], output: &Path, method: i32) -> Resul
     let normalized_output = if output.exists() {
         fs::canonicalize(output).ok()
     } else {
-        output.parent()
+        let parent = output.parent()
             .filter(|p| !p.as_os_str().is_empty())
-            .unwrap_or_else(|| Path::new("."))
-            .and_then(|parent| fs::canonicalize(parent).ok())
+            .unwrap_or_else(|| Path::new("."));
+        fs::canonicalize(parent).ok()
             .and_then(|p| output.file_name().map(|n| p.join(n)))
     };
     if paths.iter().any(|p| {
