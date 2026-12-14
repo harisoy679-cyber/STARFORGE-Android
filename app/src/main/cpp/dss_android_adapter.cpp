@@ -134,35 +134,43 @@ Java_org_starforge_android_DssNativeBridge_measureFrameQuality(
         return result;
     }
 
-    // Estimate each detected star's second moments in a compact 5x5 aperture.
-    // Median FWHM and ellipticity are robust to a few saturated or blended stars.
+    // Measure the PSF over a wider 7x7 aperture and estimate its local sky
+    // from the surrounding 8-pixel square annulus. A single image-wide median
+    // biases FWHM in gradients/vignetting, while a 5x5 aperture truncates broad
+    // stars and makes their measured FWHM look artificially sharp.
     std::vector<double> widths, ellipticities;
     widths.reserve(stars.size());
     ellipticities.reserve(stars.size());
-    std::vector<double> background;
-    background.reserve(im.p.size() / 16 + 1);
-    for (size_t i = 0; i < im.p.size(); i += 16) background.push_back(im.p[i]);
-    auto mid = background.begin() + background.size() / 2;
-    std::nth_element(background.begin(), mid, background.end());
-    const double floor = static_cast<double>(*mid);
 
     for (const auto& star : stars) {
         const int cx = (int)std::lround(star.x);
         const int cy = (int)std::lround(star.y);
-        double sum=0.0, xx=0.0, yy=0.0, xy=0.0;
-        for (int dy=-2; dy<=2; ++dy) for (int dx=-2; dx<=2; ++dx) {
-            const int x=cx+dx, y=cy+dy;
-            if (x<0 || y<0 || x>=im.w || y>=im.h) continue;
-            const double w=std::max(0.0, (double)im.p[(size_t)y*im.w+x]-floor);
-            sum+=w; xx+=w*dx*dx; yy+=w*dy*dy; xy+=w*dx*dy;
+        if (cx < 4 || cy < 4 || cx >= im.w - 4 || cy >= im.h - 4) continue;
+
+        std::vector<double> annulus;
+        annulus.reserve(32);
+        for (int dy=-4; dy<=4; ++dy) for (int dx=-4; dx<=4; ++dx) {
+            if (std::max(std::abs(dx), std::abs(dy)) != 4) continue;
+            annulus.push_back(static_cast<double>(im.p[(size_t)(cy+dy)*im.w+(cx+dx)]));
         }
-        if (sum<=0.0) continue;
+        const double localBackground = median(annulus);
+        double sum=0.0, xx=0.0, yy=0.0, xy=0.0;
+        bool saturated=false;
+        for (int dy=-3; dy<=3; ++dy) for (int dx=-3; dx<=3; ++dx) {
+            const double pixel=static_cast<double>(im.p[(size_t)(cy+dy)*im.w+(cx+dx)]);
+            if (pixel >= 65530.0) saturated=true;
+            const double weight=std::max(0.0, pixel-localBackground);
+            sum+=weight; xx+=weight*dx*dx; yy+=weight*dy*dy; xy+=weight*dx*dy;
+        }
+        // Clipped PSFs cannot provide a reliable FWHM or ellipticity estimate.
+        if (saturated || sum<=0.0) continue;
         const double a=xx/sum, b=xy/sum, d=yy/sum;
         const double trace=a+d;
         const double disc=std::sqrt(std::max(0.0,(a-d)*(a-d)+4.0*b*b));
         const double major=std::max(1e-6,(trace+disc)*0.5);
         const double minor=std::max(1e-6,(trace-disc)*0.5);
         const double fwhm=2.354820045*std::sqrt((major+minor)*0.5);
+        if (!std::isfinite(fwhm) || fwhm<=0.0) continue;
         widths.push_back(fwhm);
         ellipticities.push_back(std::sqrt(major/minor));
     }
@@ -177,9 +185,12 @@ Java_org_starforge_android_DssNativeBridge_measureFrameQuality(
     };
     const double fwhm=med(widths);
     const double ellipticity=med(ellipticities);
-    // Score rewards a rich star field but penalizes broad and elongated stars.
-    const double score=std::log1p((double)stars.size()) /
-        std::max(0.25, fwhm*fwhm*ellipticity);
+    // A frame without measurable unsaturated PSFs must not win reference
+    // selection merely because its star count is high.
+    const double score=widths.empty() || !std::isfinite(fwhm) || !std::isfinite(ellipticity)
+        ? 0.0
+        : std::log1p((double)stars.size()) /
+            std::max(0.25, fwhm*fwhm*ellipticity);
     jdouble values[4]={(double)stars.size(),fwhm,ellipticity,score};
     auto result=e->NewDoubleArray(4);
     if(result)e->SetDoubleArrayRegion(result,0,4,values);
