@@ -9,7 +9,7 @@ import java.security.MessageDigest
 object Raw16DemosaicManager {
 
     private const val CACHE_PREFIX = "starforge_raw16_cache_"
-    private const val MAX_CACHE_BYTES = 1536L * 1024L * 1024L
+    private const val MAX_CACHE_BYTES = 512L * 1024L * 1024L
 
     private fun sourceKey(context: Context, uri: Uri): String {
         var size = -1L
@@ -73,9 +73,9 @@ object Raw16DemosaicManager {
             }
             cacheFile = File(cacheDir, CACHE_PREFIX + sourceKey(context, uri) + ".ppm")
             if (cacheFile.isFile && cacheFile.length() > 0L) {
-                // Do not mutate the decoded file timestamp: calibration-master
-                // cache fingerprints include file metadata and must remain stable
-                // across runs for unchanged DNG sources.
+                // Enforce the cache budget even when every selected source is a cache hit.
+                // Keep the current entry and any files already in use by this stack.
+                trimCache(cacheDir, cacheFile, inUse)
                 return Result.success(cacheFile)
             }
 
