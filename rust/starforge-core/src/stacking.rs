@@ -38,12 +38,12 @@ impl Scratch{
  fn robust(&mut self,m:i32)->f64{match m{2=>mad_sigma(&self.samples,&mut self.work,&mut self.deviations,&mut self.filtered),3=>kappa(&self.samples,&mut self.work,&mut self.filtered),_=>median_kappa(&self.samples,&mut self.work,&mut self.deviations,&mut self.filtered)}}
  // Use one rejection decision for RGB. Independent channel clipping can leave
  // colored speckles when a cosmic ray affects only one Bayer-derived channel.
- fn coherent_keep(&mut self,frames:&[&[u16]],base:usize,method:i32){
+ fn coherent_keep(&mut self,frames:&[&[u16]],base:usize,method:i32,masks:Option<&[&[u8]]>,pixel:usize){
   self.luminance.clear();self.keep.clear();
   for (i,f) in frames.iter().enumerate(){
    let r=u64::from(f[base]);let g=u64::from(f[base+1]);let b=u64::from(f[base+2]);
    self.luminance.push(((r*13933+g*46871+b*4732+32768)>>16).min(65535) as u16);
-   self.keep.push(i);
+   if masks.map_or(true,|ms|ms[i][pixel]!=0){self.keep.push(i)}
   }
   let iterations=if method==3{5}else{3};
   for _ in 0..iterations{
@@ -85,7 +85,7 @@ fn unmasked(frames:&[&[u16]],pixels:usize,method:i32,out:&mut [u16]){
  for (local,px) in chunk.chunks_exact_mut(3).enumerate(){let base=(first+local)*3;for (ch,dst) in px.iter_mut().enumerate(){let i=base+ch;
  if method==0{let sum=frames.iter().map(|f|u64::from(f[i])).sum::<u64>();*dst=((sum+n as u64/2)/n as u64) as u16;continue}
  if method==1{s.samples.clear();s.samples.extend(frames.iter().map(|f|f[i]));let mid=n/2;let(lo,m,_)=s.samples.select_nth_unstable(mid);let mut val=u32::from(*m);if n%2==0{val=(lo.iter().copied().max().map_or(0,u32::from)+val+1)/2}*dst=val as u16}else{
-  if ch==0{s.coherent_keep(frames,base,method)}
+  if ch==0{s.coherent_keep(frames,base,method,None,0)}
   let sum=s.keep.iter().map(|&frame|u64::from(frames[frame][i])).sum::<u64>();
   let count=s.keep.len().max(1) as u64;
   *dst=((sum+count/2)/count).min(65535) as u16
@@ -95,8 +95,14 @@ fn unmasked(frames:&[&[u16]],pixels:usize,method:i32,out:&mut [u16]){
 fn masked(frames:&[&[u16]],masks:&[&[u8]],pixels:usize,method:i32,out:&mut [u16]){
  let n=frames.len();parallel(pixels,out,|first,chunk|{let mut s=Scratch::new(n);
  for (local,px) in chunk.chunks_exact_mut(3).enumerate(){let p=first+local;if !masks.iter().any(|m|m[p]!=0){px.fill(0);continue}
- for (ch,dst) in px.iter_mut().enumerate(){s.samples.clear();for (f,m) in frames.iter().zip(masks){if m[p]!=0{s.samples.push(f[p*3+ch])}}
- let value=match method{0=>average(&s.samples),1=>median_twice(&mut s.samples) as f64*0.5,_=>s.robust(method)};
+ for (ch,dst) in px.iter_mut().enumerate(){
+ let value=match method{
+  0=>{s.samples.clear();for(f,m)in frames.iter().zip(masks){if m[p]!=0{s.samples.push(f[p*3+ch])}}average(&s.samples)},
+  1=>{s.samples.clear();for(f,m)in frames.iter().zip(masks){if m[p]!=0{s.samples.push(f[p*3+ch])}}median_twice(&mut s.samples) as f64*0.5},
+  _=>{if ch==0{s.coherent_keep(frames,p*3,method,Some(masks),p)}
+      let sum=s.keep.iter().map(|&i|u64::from(frames[i][p*3+ch])).sum::<u64>();
+      let count=s.keep.len().max(1) as u64;(sum+count/2) as f64/count as f64}
+ };
  *dst=value.clamp(0.0,65535.0).round() as u16;
  }}})
 }
@@ -120,6 +126,20 @@ mod coherent_rgb_rejection_tests {
     "method {method} introduced color cast: {out:?}");
   }
  }
+ #[test]
+ fn masked_robust_rejection_uses_same_rgb_mask(){
+  let frames=vec![
+   vec![1000u16,1000,1000],vec![1002,1001,999],vec![998,1000,1001],
+   vec![50000,1000,1000],vec![90000u16.min(65535),90000u16.min(65535),90000u16.min(65535)],
+  ];
+  let masks=vec![vec![1u8],vec![1],vec![1],vec![1],vec![0]];
+  let refs:Vec<&[u16]>=frames.iter().map(Vec::as_slice).collect();
+  let mask_refs:Vec<&[u8]>=masks.iter().map(Vec::as_slice).collect();
+  let mut out=[0u16;3];
+  assert!(stack_rgb16(&refs,Some(&mask_refs),1,2,&mut out));
+  assert!(out.iter().all(|&v|v<1100),"masked path retained chromatic outlier: {out:?}");
+ }
+
  #[test]
  fn robust_rejection_preserves_consistent_faint_rgb_signal(){
   let frames=vec![vec![110u16,125,140],vec![112,126,141],vec![109,124,139],
