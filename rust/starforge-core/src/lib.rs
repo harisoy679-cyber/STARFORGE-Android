@@ -220,6 +220,40 @@ mod tests {
 
 
 
+/// Exact median of a 65,536-bin unsigned histogram. The complete count
+/// is validated with checked arithmetic before the median ranks are selected.
+pub fn median_from_histogram16(histogram: &[u64], total: u64) -> Option<f64> {
+    if histogram.len() != 65_536 || total == 0 { return None; }
+    let mut sum = 0u64;
+    for &count in histogram { sum = sum.checked_add(count)?; }
+    if sum != total { return None; }
+    let lower_target = (total - 1) / 2;
+    let upper_target = total / 2;
+    let mut cumulative = 0u64;
+    let mut lower = None;
+    let mut upper = None;
+    for (value, &count) in histogram.iter().enumerate() {
+        cumulative = cumulative.checked_add(count)?;
+        if lower.is_none() && cumulative > lower_target { lower = Some(value as u16); }
+        if cumulative > upper_target { upper = Some(value as u16); break; }
+    }
+    Some((f64::from(lower?) + f64::from(upper?)) * 0.5)
+}
+
+/// C ABI for the exact 16-bit histogram median. Returns 0 on success.
+#[no_mangle]
+pub unsafe extern "C" fn sf_median_from_histogram16(
+    histogram: *const u64, total: u64, output: *mut f64,
+) -> i32 {
+    if histogram.is_null() || output.is_null() { return INVALID_ARGUMENT; }
+    // SAFETY: caller supplies exactly 65,536 readable bins and one writable f64.
+    let bins = unsafe { std::slice::from_raw_parts(histogram, 65_536) };
+    match median_from_histogram16(bins, total) {
+        Some(value) => { unsafe { *output = value; } OK }
+        None => INVALID_ARGUMENT,
+    }
+}
+
 /// Apply one decoded RGB16 calibration row. The caller owns all row buffers.
 /// DARK takes precedence over BIAS for subtraction, matching the existing
 /// STARFORGE calibration convention. Flat normalization is per color channel.
@@ -352,5 +386,30 @@ mod calibration_tests {
         assert!(calibrate_rgb16(&[1, 2], None, None, None, [1.0; 3], &mut [0u16; 2]).is_err());
         assert!(calibrate_rgb16(&[1, 2, 3], Some(&[1, 2]), None, None,
             [1.0; 3], &mut out).is_err());
+    }
+}
+
+#[cfg(test)]
+mod flat_histogram_tests {
+    use super::*;
+
+    #[test]
+    fn odd_and_even_histograms_preserve_exact_median() {
+        let mut bins = vec![0u64; 65_536];
+        bins[100] = 1; bins[200] = 1; bins[300] = 1;
+        assert_eq!(median_from_histogram16(&bins, 3), Some(200.0));
+        bins[400] = 1;
+        assert_eq!(median_from_histogram16(&bins, 4), Some(250.0));
+    }
+
+    #[test]
+    fn rejects_incomplete_overflowing_and_empty_histograms() {
+        assert_eq!(median_from_histogram16(&[1, 2], 3), None);
+        let mut bins = vec![0u64; 65_536];
+        bins[1] = 2;
+        assert_eq!(median_from_histogram16(&bins, 3), None);
+        bins[2] = u64::MAX;
+        assert_eq!(median_from_histogram16(&bins, 3), None);
+        assert_eq!(median_from_histogram16(&vec![0u64; 65_536], 0), None);
     }
 }
