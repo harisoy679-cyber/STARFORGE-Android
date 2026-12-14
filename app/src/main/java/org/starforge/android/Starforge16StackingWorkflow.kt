@@ -517,7 +517,9 @@ object Starforge16StackingWorkflow {
                     (missingBeforeIntegration.index + 1) + "/" + alignedLights.size +
                     "): " + missing.absolutePath
             }
-            val result = RgbStacking16Manager.stack(alignedLights, output, method)
+            val result = RgbStacking16Manager.stack(alignedLights, output, method) { fraction ->
+                onProgress("Integrasi Rust: ${(fraction * 100f).toInt().coerceIn(0, 100)}%")
+            }
             if (!result.startsWith("OK|")) { output.delete(); return result }
             // Apply restrained, edge-aware denoising after integration. The native
             // pass streams three scanlines only: chroma speckle is reduced more
@@ -589,6 +591,8 @@ object Starforge16StackingWorkflow {
             "ERROR|Memori perangkat tidak cukup pada tahap stacking/ekspor. Frame kerja akan dibersihkan; kurangi resolusi atau jumlah frame untuk sesi ini."
         } catch (error: UnsatisfiedLinkError) {
             "ERROR|Native RGB calibration engine tidak tersedia"
+        } catch (error: InterruptedException) {
+            throw error
         } catch (error: Exception) {
             "ERROR|" + (error.message ?: "Stacking 16-bit gagal")
         } finally {
