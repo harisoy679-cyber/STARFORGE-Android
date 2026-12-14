@@ -173,8 +173,8 @@ Java_org_starforge_android_AstroPostProcessing_denoiseChroma16(
         const double chromaBlend=0.72*strength;
         const double lumaBlend=0.10*strength;
         if(!readRow(0,rows[0]) ||
-           !readRow(std::min<std::size_t>(1,h-1),rows[1]) ||
-           !readRow(std::min<std::size_t>(2,h-1),rows[2])) {
+           !readRow(0,rows[1]) ||
+           !readRow(std::min<std::size_t>(1,h-1),rows[2])) {
             out.close(); std::remove(outPath.c_str()); return JNI_FALSE;
         }
         for(std::size_t y=0;y<h;++y) {
