@@ -243,7 +243,8 @@ class MainActivity : Activity() {
         val libraryHead = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         libraryHead.addView(label("▱",25f,Color.rgb(40,190,238),true))
         libraryHead.addView(label("Frame Library",17f,white,true), LinearLayout.LayoutParams(0,-2,1f).apply { marginStart = dp(9) })
-        libraryHead.addView(label("${frames.values.sumOf { it.size }} frames  ⌄",12f,white,true).apply { setOnClickListener { navigateTo(1) } })
+        totalCount = label("${frames.values.sumOf { it.size }} frames  ⌄",12f,white,true).apply { setOnClickListener { navigateTo(1) } }
+        libraryHead.addView(totalCount)
         libraryCard.addView(libraryHead)
         libraryCard.addView(android.view.View(this).apply { setBackgroundColor(Color.rgb(48,66,83)) }, LinearLayout.LayoutParams(-1,dp(1)).apply { topMargin=dp(9); bottomMargin=dp(9) })
         val stats = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
