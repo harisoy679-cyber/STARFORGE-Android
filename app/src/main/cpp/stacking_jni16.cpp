@@ -186,6 +186,11 @@ Java_org_starforge_android_NativeBridge_stackRgbPpm16Files(
 }
 
 extern "C" JNIEXPORT void JNICALL
+Java_org_starforge_android_NativeBridge_prepareStacking16(JNIEnv*, jobject) {
+    sf_prepare_stack_rgb16();
+}
+
+extern "C" JNIEXPORT void JNICALL
 Java_org_starforge_android_NativeBridge_cancelStacking16(JNIEnv*, jobject) {
     sf_cancel_stack_rgb16();
 }
