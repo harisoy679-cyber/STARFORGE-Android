@@ -17,6 +17,10 @@ bool sf_stack_rgb16(const uint16_t* const* frames, const uint8_t* const* masks,
 int32_t sf_stack_rgb16_ppm_files(const char* const* input_paths,
                                  size_t frame_count, const char* output_path,
                                  int32_t method);
+// Native control for the active out-of-core stack. Cancellation is observed between safe tile/frame boundaries.
+void sf_cancel_stack_rgb16(void);
+float sf_stack_rgb16_progress(void);
+void sf_set_stack_rgb16_memory_budget_mb(int32_t megabytes);
 const char* sf_core_version(void);
 #ifdef __cplusplus
 }
