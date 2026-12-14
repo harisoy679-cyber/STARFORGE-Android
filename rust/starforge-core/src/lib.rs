@@ -486,3 +486,96 @@ mod flat_histogram_accumulation_tests {
         ).is_err());
     }
 }
+
+
+/// Edge-aware 3x3 chroma denoise for one big-endian RGB16 scanline.
+/// Rows are tightly packed P6 RGB samples. Only the current row is written.
+pub fn denoise_chroma_row16(prev: &[u8], current: &[u8], next: &[u8], width: usize, strength: f64, output: &mut [u8]) -> Result<(), &'static str> {
+    let Some(row_bytes) = width.checked_mul(6) else { return Err("row size overflow"); };
+    if width == 0 || prev.len() != row_bytes || current.len() != row_bytes || next.len() != row_bytes || output.len() != row_bytes
+        || !strength.is_finite() || !(0.0..=1.0).contains(&strength) {
+        return Err("invalid RGB16 denoise row");
+    }
+    const KR: f64 = 0.2126;
+    const KG: f64 = 0.7152;
+    const KB: f64 = 0.0722;
+    const INV_SIGMA2: f64 = 1.0 / (2.0 * 0.018 * 0.018 * 65535.0 * 65535.0);
+    let chroma_blend = 0.72 * strength;
+    let luma_blend = 0.10 * strength;
+    let read = |row: &[u8], i: usize| -> f64 { f64::from(u16::from_be_bytes([row[i], row[i + 1]])) };
+    let write = |row: &mut [u8], i: usize, value: f64| {
+        let v = value.round().clamp(0.0, 65535.0) as u16;
+        row[i..i + 2].copy_from_slice(&v.to_be_bytes());
+    };
+    for x in 0..width {
+        let center = x * 6;
+        let r0 = read(current, center);
+        let g0 = read(current, center + 2);
+        let b0 = read(current, center + 4);
+        let center_y = KR*r0 + KG*g0 + KB*b0;
+        let center_cr = r0-center_y;
+        let center_cb = b0-center_y;
+        let mut sum_w=0.0; let mut sum_y=0.0; let mut sum_cr=0.0; let mut sum_cb=0.0;
+        for dy in -1isize..=1 {
+            let row = if dy < 0 { prev } else if dy > 0 { next } else { current };
+            for dx in -1isize..=1 {
+                let xx = (x as isize + dx).clamp(0, width as isize - 1) as usize;
+                let k = xx * 6;
+                let rr=read(row,k); let gg=read(row,k+2); let bb=read(row,k+4);
+                let sample_y=KR*rr+KG*gg+KB*bb;
+                let d=sample_y-center_y;
+                let spatial=if dx==0 && dy==0 {1.0} else if dx==0 || dy==0 {0.60653066} else {0.36787944};
+                let weight=spatial*(-(d*d)*INV_SIGMA2).exp();
+                sum_w+=weight; sum_y+=weight*sample_y;
+                sum_cr+=weight*(rr-sample_y); sum_cb+=weight*(bb-sample_y);
+            }
+        }
+        let denom=sum_w.max(1e-12);
+        let filtered_y=sum_y/denom;
+        let filtered_cr=sum_cr/denom;
+        let filtered_cb=sum_cb/denom;
+        let yyv=center_y+(filtered_y-center_y)*luma_blend;
+        let cr=center_cr+(filtered_cr-center_cr)*chroma_blend;
+        let cb=center_cb+(filtered_cb-center_cb)*chroma_blend;
+        let rr=(yyv+cr).clamp(0.0,65535.0);
+        let bb=(yyv+cb).clamp(0.0,65535.0);
+        let gg=((yyv-KR*rr-KB*bb)/KG).clamp(0.0,65535.0);
+        write(output,center,rr); write(output,center+2,gg); write(output,center+4,bb);
+    }
+    Ok(())
+}
+
+/// C ABI: big-endian RGB16 rows, returns 0 on success, 1 on invalid arguments.
+#[no_mangle]
+pub unsafe extern "C" fn sf_denoise_chroma_row16(prev: *const u8, current: *const u8, next: *const u8, width: usize, strength: f64, output: *mut u8) -> i32 {
+    if prev.is_null() || current.is_null() || next.is_null() || output.is_null() || width == 0 || !strength.is_finite() || !(0.0..=1.0).contains(&strength) {
+        return INVALID_ARGUMENT;
+    }
+    let Some(len)=width.checked_mul(6) else { return INVALID_ARGUMENT; };
+    // SAFETY: caller provides four valid non-overlapping row buffers of width * 6 bytes.
+    let p=unsafe { std::slice::from_raw_parts(prev,len) };
+    let c=unsafe { std::slice::from_raw_parts(current,len) };
+    let n=unsafe { std::slice::from_raw_parts(next,len) };
+    let o=unsafe { std::slice::from_raw_parts_mut(output,len) };
+    match denoise_chroma_row16(p,c,n,width,strength,o) { Ok(())=>OK, Err(_)=>INVALID_ARGUMENT }
+}
+
+#[cfg(test)]
+mod chroma_denoise_tests {
+    use super::*;
+    #[test]
+    fn zero_strength_is_exact_identity_and_constant_rows_are_preserved() {
+        let row: Vec<u8> = (0..5).flat_map(|_| [0x12,0x34,0x23,0x45,0x34,0x56]).collect();
+        let mut out=vec![0u8;row.len()];
+        denoise_chroma_row16(&row,&row,&row,5,0.0,&mut out).unwrap();
+        assert_eq!(out,row);
+        denoise_chroma_row16(&row,&row,&row,5,0.8,&mut out).unwrap();
+        assert_eq!(out,row);
+    }
+    #[test]
+    fn rejects_bad_lengths_and_strength() {
+        let row=[0u8;6]; let mut out=[0u8;6];
+        assert!(denoise_chroma_row16(&row,&row,&row,2,0.5,&mut out).is_err());
+        assert!(denoise_chroma_row16(&row,&row,&row,1,1.1,&mut out).is_err());
+    }
+}
