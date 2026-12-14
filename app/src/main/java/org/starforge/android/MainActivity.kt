@@ -1676,6 +1676,9 @@ class MainActivity : Activity() {
             if (activeStackThread != null) {
                 cancelStackRequested = true
                 try { NativeBridge.cancelStacking16() } catch (_: Throwable) { }
+            } else if (StackingService.running) {
+                // The Activity may be destroyed after scheduling but before the worker starts.
+                StackingService.stop(applicationContext)
             }
             inspectionExecutor.shutdownNow()
         }
