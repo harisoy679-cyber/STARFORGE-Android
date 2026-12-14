@@ -15,6 +15,7 @@ import android.widget.ArrayAdapter
 import android.widget.Button
 import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.ProgressBar
 import android.widget.ScrollView
 import android.widget.SeekBar
 import android.widget.Spinner
@@ -43,6 +44,18 @@ class MainActivity : Activity() {
     private lateinit var engineStatus: TextView
     private lateinit var inspectionStatus: TextView
     private lateinit var inspectionResults: LinearLayout
+    private lateinit var stackProgressBar: ProgressBar
+    private lateinit var stackProgressText: TextView
+    private lateinit var stackLogView: TextView
+    private lateinit var liveProgressBar: ProgressBar
+    private lateinit var liveProgressText: TextView
+    private lateinit var liveLogView: TextView
+    private lateinit var livePreviewImage: ImageView
+    private val stackLogBuffer = StringBuilder()
+    private val liveLogBuffer = StringBuilder()
+    private val previewExecutor = Executors.newSingleThreadExecutor()
+    @Volatile private var lastStackProgress = 0
+    @Volatile private var lastLiveProgress = 0
     private lateinit var processButton: Button
     private lateinit var process16Button: Button
     private lateinit var stackingMethodSpinner: Spinner
@@ -434,6 +447,23 @@ class MainActivity : Activity() {
         engineCard.addView(label("Star registration, calibration and pixel integration", 12f, white, true), margin(0, 5, 0, 0))
         inspectionStatus = label("Ready. Add at least two LIGHT frames.", 11f, muted, false)
         engineCard.addView(inspectionStatus, margin(0, 7, 0, 0))
+        stackProgressBar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply { max = 100 }
+        engineCard.addView(stackProgressBar, margin(0, 10, 0, 0))
+        stackProgressText = label("0% completed · Waiting", 10f, muted, false)
+        engineCard.addView(stackProgressText, margin(0, 5, 0, 0))
+        engineCard.addView(label("PROCESSING LOG", 9f, accent, true), margin(0, 12, 0, 5))
+        stackLogView = label("Belum ada aktivitas.\nLog akan muncul saat proses dimulai.", 10f, muted, false).apply {
+            typeface = Typeface.MONOSPACE
+            setPadding(dp(9), dp(8), dp(9), dp(8))
+        }
+        val stackLogScroll = ScrollView(this).apply {
+            addView(stackLogView)
+            background = rounded(Color.rgb(15, 17, 23), 9)
+        }
+        engineCard.addView(stackLogScroll, LinearLayout.LayoutParams(-1, dp(145)).apply { topMargin = dp(4) })
+        engineCard.addView(actionButton("CLEAR LOG", Color.rgb(42, 44, 53)).apply {
+            setOnClickListener { stackLogBuffer.clear(); stackLogView.text = "Log dibersihkan." }
+        }, margin(0, 6, 0, 0))
         process16Button = actionButton("START 16-BIT STACKING", accent)
         process16Button.setTextColor(Color.rgb(12, 14, 19))
         process16Button.setOnClickListener { start16BitStacking() }
@@ -468,11 +498,39 @@ class MainActivity : Activity() {
         val liveStatus = label("Ready · waiting for LIGHT frames", 13f, white, true)
         liveCard.addView(liveStatus, margin(0, 7, 0, 0))
         liveCard.addView(label("The preview updates as frames are registered and integrated. At least two LIGHT frames are required.", 11f, muted, false), margin(0, 7, 0, 0))
+        liveProgressBar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply { max = 100 }
+        liveCard.addView(liveProgressBar, margin(0, 10, 0, 0))
+        liveProgressText = label("0% completed · Waiting", 10f, muted, false)
+        liveCard.addView(liveProgressText, margin(0, 5, 0, 0))
+        liveCard.addView(label("PROCESSING LOG", 9f, accent, true), margin(0, 12, 0, 5))
+        liveLogView = label("Belum ada aktivitas.\nLog akan muncul saat live stacking dimulai.", 10f, muted, false).apply {
+            typeface = Typeface.MONOSPACE
+            setPadding(dp(9), dp(8), dp(9), dp(8))
+        }
+        val liveLogScroll = ScrollView(this).apply {
+            addView(liveLogView)
+            background = rounded(Color.rgb(15, 17, 23), 9)
+        }
+        liveCard.addView(liveLogScroll, LinearLayout.LayoutParams(-1, dp(125)).apply { topMargin = dp(4) })
+        liveCard.addView(actionButton("CLEAR LIVE LOG", Color.rgb(42, 44, 53)).apply {
+            setOnClickListener { liveLogBuffer.clear(); liveLogView.text = "Log dibersihkan." }
+        }, margin(0, 6, 0, 0))
         val liveButton = actionButton("START LIVE STACKING", accent)
         liveButton.setTextColor(Color.rgb(12, 14, 19))
         liveButton.setOnClickListener { startLiveStacking(liveButton, liveStatus) }
         liveCard.addView(liveButton, margin(0, 14, 0, 0))
         livePage.addView(liveCard)
+        val livePreviewCard = card()
+        livePreviewCard.addView(label("STACKING RESULT PREVIEW", 10f, accent, true))
+        livePreviewImage = ImageView(this).apply {
+            adjustViewBounds = true
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            setBackgroundColor(Color.BLACK)
+            contentDescription = "Live stacking result preview"
+        }
+        livePreviewCard.addView(livePreviewImage, LinearLayout.LayoutParams(-1, dp(230)).apply { topMargin = dp(9) })
+        livePreviewCard.addView(label("Preview diperbarui pada checkpoint proses. Master akhir 16-bit tersedia setelah stacking selesai.", 10f, muted, false), margin(0, 7, 0, 0))
+        livePage.addView(livePreviewCard, margin(0, 12, 0, 0))
 
         // 4 — SETTINGS & DIAGNOSTICS
         val settingsPage = page()
@@ -850,6 +908,43 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun updateProcessingMonitor(stage: String, bar: ProgressBar, progressText: TextView,
+        logView: TextView, logBuffer: StringBuilder, isLive: Boolean) {
+        val pair = Regex("""(\\d+)\\s*/\\s*(\\d+)""").find(stage)
+        val fraction = pair?.let {
+            val n = it.groupValues[1].toDoubleOrNull() ?: 0.0
+            val d = it.groupValues[2].toDoubleOrNull() ?: 1.0
+            if (d > 0.0) (n / d).coerceIn(0.0, 1.0) else 0.0
+        }
+        val previous = if (isLive) lastLiveProgress else lastStackProgress
+        val next = when {
+            stage.contains("Membaca", true) && fraction != null -> 5 + (fraction * 15).toInt()
+            stage.contains("Menyelaraskan bintang", true) && fraction != null -> 20 + (fraction * 20).toInt()
+            stage.contains("Mengoreksi posisi frame", true) && fraction != null -> 40 + (fraction * 30).toInt()
+            stage.contains("Live stacking", true) && fraction != null -> 70 + (fraction * 7).toInt()
+            stage.contains("Menggabungkan", true) -> 78
+            stage.contains("background", true) || stage.contains("gradien", true) -> 83
+            stage.contains("noise", true) -> 87
+            stage.contains("FITS", true) -> 91
+            stage.contains("TIFF", true) -> 94
+            stage.contains("JPEG", true) -> 97
+            else -> previous
+        }.coerceIn(previous, 99)
+        if (isLive) lastLiveProgress = next else lastStackProgress = next
+        bar.progress = next
+        progressText.text = "$next% completed · $stage"
+        val stamp = java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.getDefault()).format(java.util.Date())
+        val entry = "[$stamp] $stage"
+        if (!logBuffer.endsWith(entry)) {
+            logBuffer.append(entry).append('\\n')
+            val lines = logBuffer.lines().filter { it.isNotBlank() }.takeLast(160)
+            logBuffer.setLength(0)
+            logBuffer.append(lines.joinToString("\\n")).append('\\n')
+        }
+        logView.text = logBuffer.toString()
+        logView.post { (logView.parent as? ScrollView)?.fullScroll(View.FOCUS_DOWN) }
+    }
+
     // --------------------------------------------------
     // 16-BIT STACKING
     // --------------------------------------------------
@@ -892,6 +987,11 @@ class MainActivity : Activity() {
         process16Button.isEnabled = true
         process16Button.text = "CANCEL PROCESSING"
 
+        stackLogBuffer.clear()
+        lastStackProgress = 0
+        stackProgressBar.progress = 0
+        stackProgressText.text = "0% completed · Starting"
+        stackLogView.text = ""
         inspectionStatus.text =
             "STARFORGE 16-bit stacking started..."
 
@@ -908,7 +1008,10 @@ class MainActivity : Activity() {
                 frames[FrameType.BIAS].orEmpty().toList(),
                 onProgress = { stage ->
                     runOnUiThread {
-                        if (!isFinishing && !isDestroyed) inspectionStatus.text = stage
+                        if (!isFinishing && !isDestroyed) {
+                            inspectionStatus.text = stage
+                            updateProcessingMonitor(stage, stackProgressBar, stackProgressText, stackLogView, stackLogBuffer, false)
+                        }
                     }
                 },
                 outputTreeUri = outputFolderUri
@@ -927,8 +1030,14 @@ class MainActivity : Activity() {
                 process16Button.isEnabled = true
                 process16Button.text = "STACK 16-BIT"
 
-                inspectionStatus.text =
-                    "16-bit stacking result: $result"
+                inspectionStatus.text = "16-bit stacking result: $result"
+                if (result.startsWith("OK|")) {
+                    stackProgressBar.progress = 100
+                    stackProgressText.text = "100% completed · Finished"
+                    updateProcessingMonitor("Stacking selesai dengan status sukses", stackProgressBar, stackProgressText, stackLogView, stackLogBuffer, false)
+                } else {
+                    updateProcessingMonitor("ERROR: " + result.removePrefix("ERROR|"), stackProgressBar, stackProgressText, stackLogView, stackLogBuffer, false)
+                }
 
                 if (result.startsWith("OK|")) {
                     val outputPath = Regex("""OUTPUT:([^|]+)""").find(result)?.groupValues?.getOrNull(1)
@@ -1047,6 +1156,12 @@ class MainActivity : Activity() {
 
         button.isEnabled = false
         button.text = "LIVE STACKING..."
+        liveLogBuffer.clear()
+        lastLiveProgress = 0
+        liveProgressBar.progress = 0
+        liveProgressText.text = "0% completed · Starting"
+        liveLogView.text = ""
+        livePreviewImage.setImageDrawable(null)
         status.text = "Mempersiapkan registrasi bintang…"
         LiveStackPreviewDialog.show(this)
 
@@ -1060,13 +1175,27 @@ class MainActivity : Activity() {
                 frames[FrameType.BIAS].orEmpty().toList(),
                 onProgress = { stage ->
                     runOnUiThread {
-                        if (!isFinishing && !isDestroyed) status.text = stage
+                        if (!isFinishing && !isDestroyed) {
+                            status.text = stage
+                            updateProcessingMonitor(stage, liveProgressBar, liveProgressText, liveLogView, liveLogBuffer, true)
+                        }
                     }
                 },
                 onLivePreview = { preview, count, total ->
                     LiveStackPreviewDialog.update(this@MainActivity, preview, count, total)
+                    previewExecutor.execute {
+                        val bitmap = Ppm16PreviewLoader.load(preview)
+                        runOnUiThread {
+                            if (!isFinishing && !isDestroyed && bitmap != null) {
+                                livePreviewImage.setImageBitmap(bitmap)
+                            } else bitmap?.recycle()
+                        }
+                    }
                     runOnUiThread {
-                        if (!isFinishing && !isDestroyed) status.text = "Live preview • $count / $total frame"
+                        if (!isFinishing && !isDestroyed) {
+                            status.text = "Live preview • $count / $total frame"
+                            updateProcessingMonitor("Live preview diperbarui: $count / $total frame", liveProgressBar, liveProgressText, liveLogView, liveLogBuffer, true)
+                        }
                     }
                 },
                 outputTreeUri = outputFolderUri
@@ -1076,6 +1205,9 @@ class MainActivity : Activity() {
                 button.isEnabled = true
                 button.text = "START LIVE STACKING  ✦"
                 if (result.startsWith("OK|")) {
+                    liveProgressBar.progress = 100
+                    liveProgressText.text = "100% completed · Finished"
+                    updateProcessingMonitor("Live stacking selesai dengan status sukses", liveProgressBar, liveProgressText, liveLogView, liveLogBuffer, true)
                     status.text = "Live stack complete • ${lightFrames.size} source frames"
                     LiveStackPreviewDialog.finish(this@MainActivity, "Integration complete • final 16-bit result ready")
                     val outputPath = Regex("""OUTPUT:([^|]+)""").find(result)?.groupValues?.getOrNull(1)
@@ -1084,6 +1216,7 @@ class MainActivity : Activity() {
                     }
                     publishLiveStackExports(result, status)
                 } else {
+                    updateProcessingMonitor("ERROR: " + result.removePrefix("ERROR|"), liveProgressBar, liveProgressText, liveLogView, liveLogBuffer, true)
                     status.text = result.removePrefix("ERROR|")
                     LiveStackPreviewDialog.finish(this@MainActivity, "Stopped • ${result.removePrefix("ERROR|")}")
                 }
