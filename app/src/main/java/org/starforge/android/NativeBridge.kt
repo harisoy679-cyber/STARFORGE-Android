@@ -64,6 +64,7 @@ object NativeBridge {
     ): String
 
     // Controls the active Rust out-of-core stack. Progress is a fraction from 0.0 to 1.0.
+    external fun prepareStacking16()
     external fun cancelStacking16()
     external fun stackingProgress16(): Float
     external fun setStackMemoryBudgetMb(megabytes: Int)
