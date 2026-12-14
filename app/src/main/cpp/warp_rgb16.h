@@ -85,23 +85,16 @@ inline bool warpRgbPpm16File(const std::string& inputPath,const std::string& out
     weights(px-static_cast<double>(x0),wx);
     weights(py-static_cast<double>(y0),wy);
     for(int c=0;c<3;++c){
-     double rows4[4];
-     double mn=1e300,mx=-1e300;
-     for(int j=0;j<4;++j){
-      const long sourceY=y0-1+j;
-      double horizontal=0.0;
-      for(int i=0;i<4;++i){
-       const long sourceX=x0-1+i;
-       const double value=sample(sourceY,sourceX,c);
-       horizontal+=wx[i]*value;
-       if((i==1||i==2)&&(j==1||j==2)){
-        mn=std::min(mn,value);mx=std::max(mx,value);
-       }
-      }
-      rows4[j]=horizontal;
+     // Preserve the reference bicubic accumulation order exactly. The
+     // separable rewrite changed floating-point rounding by one unit at
+     // isolated pixels, which broke bit-exact regression parity.
+     double acc=0.0,mn=1e300,mx=-1e300;
+     for(int j=0;j<4;++j)for(int i=0;i<4;++i)
+      acc+=wy[j]*wx[i]*sample(y0-1+j,x0-1+i,c);
+     for(int j=1;j<=2;++j)for(int i=1;i<=2;++i){
+      const double value=sample(y0-1+j,x0-1+i,c);
+      mn=std::min(mn,value);mx=std::max(mx,value);
      }
-     double acc=0.0;
-     for(int j=0;j<4;++j)acc+=wy[j]*rows4[j];
      const long value=std::clamp<long>(std::lround(std::clamp(acc,mn,mx)),0L,65535L);
      unsigned char* q=dst+static_cast<std::size_t>(x)*6U+static_cast<std::size_t>(c)*2U;
      q[0]=static_cast<unsigned char>(value>>8);q[1]=static_cast<unsigned char>(value&255);
