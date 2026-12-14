@@ -219,6 +219,70 @@ mod tests {
 }
 
 
+
+/// Apply one decoded RGB16 calibration row. The caller owns all row buffers.
+/// DARK takes precedence over BIAS for subtraction, matching the existing
+/// STARFORGE calibration convention. Flat normalization is per color channel.
+pub fn calibrate_rgb16(
+    light: &[u16], dark: Option<&[u16]>, flat: Option<&[u16]>,
+    bias: Option<&[u16]>, norm: [f64; 3], output: &mut [u16],
+) -> Result<(), &'static str> {
+    let n = light.len();
+    if n == 0 || n % 3 != 0 || output.len() != n
+        || dark.is_some_and(|v| v.len() != n)
+        || flat.is_some_and(|v| v.len() != n)
+        || bias.is_some_and(|v| v.len() != n)
+        || norm.iter().any(|v| !v.is_finite() || *v < 0.0) {
+        return Err("Invalid RGB16 calibration buffers or normalization");
+    }
+    for i in 0..n {
+        let mut value = f64::from(light[i]);
+        let subtract = if let Some(d) = dark { f64::from(d[i]) }
+            else if let Some(b) = bias { f64::from(b[i]) } else { 0.0 };
+        value = (value - subtract).max(0.0);
+        if let Some(f) = flat {
+            let channel_norm = norm[i % 3];
+            let bias_value = bias.map_or(0.0, |b| f64::from(b[i]));
+            let flat_signal = (f64::from(f[i]) - bias_value).max(0.0);
+            if channel_norm > 0.0 && flat_signal >= channel_norm * 0.10 {
+                let denominator = (channel_norm * 0.25).max(flat_signal);
+                value *= channel_norm / denominator;
+            } else {
+                value = 0.0;
+            }
+        }
+        output[i] = value.round().clamp(0.0, 65535.0) as u16;
+    }
+    Ok(())
+}
+
+/// C ABI for one RGB16 calibration row. Flags: bit 0 DARK, bit 1 FLAT,
+/// bit 2 BIAS. Pointers for absent frames may be null.
+#[no_mangle]
+pub unsafe extern "C" fn sf_calibrate_rgb16(
+    light: *const u16, dark: *const u16, flat: *const u16, bias: *const u16,
+    norm: *const f64, sample_count: usize, flags: u32, output: *mut u16,
+) -> i32 {
+    if light.is_null() || norm.is_null() || output.is_null()
+        || sample_count == 0 || sample_count % 3 != 0
+        || (flags & 1 != 0 && dark.is_null())
+        || (flags & 2 != 0 && flat.is_null())
+        || (flags & 4 != 0 && bias.is_null()) || flags & !7 != 0 {
+        return INVALID_ARGUMENT;
+    }
+    // SAFETY: caller provides row-sized buffers and non-overlapping output.
+    let l = unsafe { std::slice::from_raw_parts(light, sample_count) };
+    let n = unsafe { std::slice::from_raw_parts(norm, 3) };
+    let d = if flags & 1 != 0 { Some(unsafe { std::slice::from_raw_parts(dark, sample_count) }) } else { None };
+    let f = if flags & 2 != 0 { Some(unsafe { std::slice::from_raw_parts(flat, sample_count) }) } else { None };
+    let b = if flags & 4 != 0 { Some(unsafe { std::slice::from_raw_parts(bias, sample_count) }) } else { None };
+    let out = unsafe { std::slice::from_raw_parts_mut(output, sample_count) };
+    match calibrate_rgb16(l, d, f, b, [n[0], n[1], n[2]], out) {
+        Ok(()) => OK,
+        Err(_) => INVALID_ARGUMENT,
+    }
+}
+
 pub mod stacking;
 pub mod streaming;
 
@@ -252,4 +316,41 @@ pub unsafe extern "C" fn sf_stack_rgb16(
 #[no_mangle]
 pub extern "C" fn sf_core_version() -> *const std::os::raw::c_char {
     concat!(env!("CARGO_PKG_VERSION"), "\0").as_ptr().cast()
+}
+
+#[cfg(test)]
+mod calibration_tests {
+    use super::*;
+
+    #[test]
+    fn calibration_matches_dark_bias_and_flat_rules() {
+        let light = [1000, 2000, 3000, 400, 500, 600];
+        let dark = [100, 200, 300, 50, 60, 70];
+        let bias = [10, 20, 30, 5, 6, 7];
+        let flat = [1000, 2000, 3000, 0, 0, 0];
+        let norm = [1000.0, 2000.0, 3000.0];
+        let mut out = [0u16; 6];
+        calibrate_rgb16(&light, Some(&dark), Some(&flat), Some(&bias), norm, &mut out).unwrap();
+        assert_eq!(out, [900, 1800, 2700, 0, 0, 0]);
+    }
+
+    #[test]
+    fn dark_takes_precedence_over_bias_and_flat_gain_is_capped_at_four() {
+        let light = [1000, 1000, 1000];
+        let dark = [100, 100, 100];
+        let bias = [900, 900, 900];
+        let flat = [100, 100, 100];
+        let mut out = [0u16; 3];
+        calibrate_rgb16(&light, Some(&dark), Some(&flat), Some(&bias),
+            [1000.0; 3], &mut out).unwrap();
+        assert_eq!(out, [3600; 3]);
+    }
+
+    #[test]
+    fn invalid_or_mismatched_calibration_rows_are_rejected() {
+        let mut out = [0u16; 3];
+        assert!(calibrate_rgb16(&[1, 2], None, None, None, [1.0; 3], &mut [0u16; 2]).is_err());
+        assert!(calibrate_rgb16(&[1, 2, 3], Some(&[1, 2]), None, None,
+            [1.0; 3], &mut out).is_err());
+    }
 }
