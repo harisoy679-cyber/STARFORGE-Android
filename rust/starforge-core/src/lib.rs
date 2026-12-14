@@ -220,6 +220,46 @@ mod tests {
 
 
 
+/// Accumulate one interleaved RGB16 FLAT row into three channel histograms.
+pub fn accumulate_flat_histograms16(
+    flat: &[u16], bias: Option<&[u16]>, histograms: &mut [&mut [u64]; 3],
+) -> Result<(), &'static str> {
+    if flat.is_empty() || flat.len() % 3 != 0
+        || bias.is_some_and(|v| v.len() != flat.len())
+        || histograms.iter().any(|h| h.len() != 65_536) {
+        return Err("Invalid flat histogram row or bins");
+    }
+    for (i, &sample) in flat.iter().enumerate() {
+        let corrected = bias.map_or(sample, |b| sample.saturating_sub(b[i]));
+        let bin = &mut histograms[i % 3][usize::from(corrected)];
+        *bin = bin.checked_add(1).ok_or("Flat histogram count overflow")?;
+    }
+    Ok(())
+}
+
+/// C ABI for one RGB16 FLAT histogram row. Histograms are separate R/G/B
+/// arrays of 65,536 u64 bins. A null bias pointer means no BIAS correction.
+#[no_mangle]
+pub unsafe extern "C" fn sf_accumulate_flat_histograms16(
+    flat: *const u16, bias: *const u16, sample_count: usize,
+    red: *mut u64, green: *mut u64, blue: *mut u64,
+) -> i32 {
+    if flat.is_null() || red.is_null() || green.is_null() || blue.is_null()
+        || sample_count == 0 || sample_count % 3 != 0 {
+        return INVALID_ARGUMENT;
+    }
+    // SAFETY: caller supplies row-sized input and three 65,536-bin writable arrays.
+    let f = unsafe { std::slice::from_raw_parts(flat, sample_count) };
+    let b = if bias.is_null() { None } else { Some(unsafe { std::slice::from_raw_parts(bias, sample_count) }) };
+    let r = unsafe { std::slice::from_raw_parts_mut(red, 65_536) };
+    let g = unsafe { std::slice::from_raw_parts_mut(green, 65_536) };
+    let bl = unsafe { std::slice::from_raw_parts_mut(blue, 65_536) };
+    match accumulate_flat_histograms16(f, b, &mut [r, g, bl]) {
+        Ok(()) => OK,
+        Err(_) => INVALID_ARGUMENT,
+    }
+}
+
 /// Exact median of a 65,536-bin unsigned histogram. The complete count
 /// is validated with checked arithmetic before the median ranks are selected.
 pub fn median_from_histogram16(histogram: &[u64], total: u64) -> Option<f64> {
@@ -411,5 +451,32 @@ mod flat_histogram_tests {
         bins[2] = u64::MAX;
         assert_eq!(median_from_histogram16(&bins, 3), None);
         assert_eq!(median_from_histogram16(&vec![0u64; 65_536], 0), None);
+    }
+}
+
+#[cfg(test)]
+mod flat_histogram_accumulation_tests {
+    use super::*;
+
+    #[test]
+    fn accumulates_interleaved_rgb_with_saturating_bias_subtraction() {
+        let flat = [10, 20, 30, 5, 25, 40];
+        let bias = [3, 25, 10, 8, 5, 50];
+        let mut r = vec![0u64; 65_536];
+        let mut g = vec![0u64; 65_536];
+        let mut b = vec![0u64; 65_536];
+        accumulate_flat_histograms16(&flat, Some(&bias), &mut [&mut r, &mut g, &mut b]).unwrap();
+        assert_eq!(r[7], 1); assert_eq!(r[0], 1);
+        assert_eq!(g[0], 1); assert_eq!(g[20], 1);
+        assert_eq!(b[20], 1); assert_eq!(b[0], 1);
+    }
+
+    #[test]
+    fn rejects_wrong_row_and_histogram_lengths() {
+        let flat = [1u16, 2, 3];
+        let mut short = [0u64; 8];
+        let mut full = vec![0u64; 65_536];
+        assert!(accumulate_flat_histograms16(&flat, Some(&[1, 2]), &mut [&mut full, &mut full.clone(), &mut full.clone()]).is_err());
+        assert!(accumulate_flat_histograms16(&flat, None, &mut [&mut short, &mut full, &mut full.clone()]).is_err());
     }
 }
