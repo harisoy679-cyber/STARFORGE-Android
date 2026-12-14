@@ -36,8 +36,6 @@ inline bool warpRgbPpm16File(const std::string& inputPath,const std::string& out
  const std::streamoff offset=static_cast<std::streamoff>(in.tellg());if(offset<0)return false;
  const std::size_t rowBytes=static_cast<std::size_t>(width)*6U;
  const double maxX=static_cast<double>(width)-1.0,maxY=static_cast<double>(height)-1.0;
- auto mapX=[&](double x,double y){return t[0]*x+t[1]*y+t[2];};
- auto mapY=[&](double x,double y){return t[3]*x+t[4]*y+t[5];};
  const double xs[2]={static_cast<double>(cropX),static_cast<double>(cropX+outputWidth-1)};
  const double ys[2]={static_cast<double>(cropY),static_cast<double>(cropY+outputHeight-1)};
  for(int i=0;i<2;++i)for(int j=0;j<2;++j){double sx=mapX(xs[i],ys[j]),sy=mapY(xs[i],ys[j]);
@@ -69,9 +67,8 @@ inline bool warpRgbPpm16File(const std::string& inputPath,const std::string& out
    w[0]=(-t3+2.0*t2-t)*0.5;w[1]=(3.0*t3-5.0*t2+2.0)*0.5;
    w[2]=(-3.0*t3+4.0*t2+t)*0.5;w[3]=(t3-t2)*0.5;};
   // The affine map is linear. Step source coordinates across each output
-  // row instead of evaluating four multiplications for every output pixel.
-  // The vertical cubic weights are constant for the whole row, so compute
-  // them once. This hot loop runs for every pixel of every LIGHT frame.
+  // row instead of evaluating the full affine transform for every pixel.
+  // This hot loop runs for every pixel of every LIGHT frame.
   auto render=[&](int begin,int end){for(int y=begin;y<end;++y){
    unsigned char* dst=band.data()+static_cast<std::size_t>(y)*static_cast<std::size_t>(outputWidth)*6U;
    const double ry=static_cast<double>(cropY+by+y);
