@@ -493,7 +493,10 @@ object Starforge16StackingWorkflow {
             // Optional progressive integration for the Live Stacking workspace.
             // Refresh at a few milestones rather than after every frame so that
             // preview generation does not dominate the final integration time.
-            if (onLivePreview != null && alignedLights.size >= 2) {
+            // Repeated full-resolution preview integrations multiply disk I/O
+            // dramatically on large sessions. For 101+ frames, skip optional
+            // milestones and reserve storage bandwidth for the final master.
+            if (onLivePreview != null && alignedLights.size in 2..100) {
                 val livePreview = File(context.cacheDir, "starforge_live_preview_" + System.nanoTime() + ".ppm")
                 temporary.add(livePreview)
                 // Full-frame integration is expensive on mobile: rebuilding an
