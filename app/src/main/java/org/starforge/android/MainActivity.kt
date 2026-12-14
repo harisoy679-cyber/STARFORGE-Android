@@ -907,7 +907,7 @@ class MainActivity : Activity() {
             return
         }
 
-        if (StackingService.running) {
+        if (activeStackThread != null || StackingService.running) {
             Toast.makeText(this, "Stacking masih berjalan.", Toast.LENGTH_LONG).show()
             return
         }
