@@ -1,6 +1,7 @@
 
 name: Build STARFORGE APK and Source ZIP
 # Trigger includes native and Kotlin source changes.
+# Validate current out-of-core hardening changes in CI.
 
 on:
   push:
