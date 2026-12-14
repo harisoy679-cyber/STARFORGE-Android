@@ -185,11 +185,12 @@ Java_org_starforge_android_DssNativeBridge_measureFrameQuality(
     };
     const double fwhm=med(widths);
     const double ellipticity=med(ellipticities);
-    // A frame without measurable unsaturated PSFs must not win reference
-    // selection merely because its star count is high.
+    // Only unsaturated, in-bounds PSFs with valid FWHM contribute to the
+    // sharpness score. Raw detections remain in values[0] for registration
+    // diagnostics, but clipped/edge detections cannot inflate reference rank.
     const double score=widths.empty() || !std::isfinite(fwhm) || !std::isfinite(ellipticity)
         ? 0.0
-        : std::log1p((double)stars.size()) /
+        : std::log1p((double)widths.size()) /
             std::max(0.25, fwhm*fwhm*ellipticity);
     jdouble values[4]={(double)stars.size(),fwhm,ellipticity,score};
     auto result=e->NewDoubleArray(4);
