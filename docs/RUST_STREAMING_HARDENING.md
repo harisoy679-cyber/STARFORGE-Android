@@ -27,9 +27,10 @@ reads and between tiles. The Kotlin manager polls progress while the synchronous
 JNI call runs. The UI cancellation action signals both the Rust core and the
 worker thread.
 
-A foreground data-sync service with a partial wake lock keeps a long user-initiated
-stacking run active while STARFORGE is backgrounded. Android's service time limit
-cancels the native tile loop so temporary files can be cleaned up.
+A foreground media-processing service on Android 15+ (data-sync fallback on older
+supported versions) with a partial wake lock keeps a long user-initiated stacking
+run active while STARFORGE is backgrounded. Android's service time limit cancels
+the native tile loop so temporary files can be cleaned up.
 
 ## Scope and validation
 
