@@ -45,7 +45,11 @@ impl Scratch{
   // red, which a weighted luminance metric can understate.
   let mut center2=[0u64;3];
   for ch in 0..3{
-   self.work.clear();self.work.extend(frames.iter().map(|f|f[base+ch]));
+   self.work.clear();
+   match masks{
+    Some(ms)=>self.work.extend(frames.iter().zip(ms).filter_map(|(f,m)|if m[pixel]!=0{Some(f[base+ch])}else{None})),
+    None=>self.work.extend(frames.iter().map(|f|f[base+ch])),
+   }
    center2[ch]=median_twice(&mut self.work);
   }
   for (i,f) in frames.iter().enumerate(){
@@ -143,9 +147,13 @@ mod coherent_rgb_rejection_tests {
  fn masked_robust_rejection_uses_same_rgb_mask(){
   let frames=vec![
    vec![1000u16,1000,1000],vec![1002,1001,999],vec![998,1000,1001],
-   vec![50000,1000,1000],vec![65535u16,65535,65535],
+   vec![50000,1000,1000],
+   vec![60000u16,60000,60000],vec![61000,61000,61000],
+   vec![62000,62000,62000],vec![63000,63000,63000],
+   vec![64000,64000,64000],vec![65000,65000,65000],
   ];
-  let masks=vec![vec![1u8],vec![1],vec![1],vec![1],vec![0]];
+  let masks=vec![vec![1u8],vec![1],vec![1],vec![1],
+   vec![0],vec![0],vec![0],vec![0],vec![0],vec![0]];
   let refs:Vec<&[u16]>=frames.iter().map(Vec::as_slice).collect();
   let mask_refs:Vec<&[u8]>=masks.iter().map(Vec::as_slice).collect();
   let mut out=[0u16;3];
