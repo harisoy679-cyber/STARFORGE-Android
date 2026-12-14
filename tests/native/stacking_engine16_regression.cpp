@@ -166,3 +166,24 @@ int main() {
  for (const auto value : maskedOut) assert(value == 0);
  std::cout<<"PASS: Average, Median, MAD Sigma Clipping, Kappa-Sigma and Median Kappa-Sigma Clipping, outlier rejection, even median, flat normalization histogram, 100-frame, 1,000-frame and 2,000-frame all-mode stress, full-range and invalid-input checks\n";
 }
+
+ // Faint registered-star signal in a three-frame set must be integrated,
+ // not discarded by a zero-MAD rejection decision.
+ std::vector<std::vector<std::uint16_t>> faintThree={
+   {100,100,100},{100,100,100},{112,112,112}
+ };
+ p.clear(); for(const auto& f:faintThree)p.push_back(f.data());
+ for(int mode : {2,4}) {
+   assert(starforge::stackRgbFrames16(p,1,mode,out));
+   assert(out[0]==104 && out[1]==104 && out[2]==104);
+ }
+ // Quantized background plus low-level registered star variation: a
+ // zero-MAD population must not collapse the faint signal to the mode.
+ std::vector<std::vector<std::uint16_t>> faintFive={
+   {100,100,100},{100,100,100},{108,108,108},{112,112,112},{100,100,100}
+ };
+ p.clear(); for(const auto& f:faintFive)p.push_back(f.data());
+ for(int mode : {2,4}) {
+   assert(starforge::stackRgbFrames16(p,1,mode,out));
+   assert(out[0]>=101 && out[0]<=104);
+ }
