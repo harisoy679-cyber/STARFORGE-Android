@@ -1723,3 +1723,5 @@ class MainActivity : Activity() {
         ).toInt()
     }
 }
+
+// CI: trigger verification of the professional UI redesign on pull requests.
