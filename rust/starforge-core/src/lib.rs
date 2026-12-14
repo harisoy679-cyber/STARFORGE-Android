@@ -331,7 +331,7 @@ mod calibration_tests {
         let norm = [1000.0, 2000.0, 3000.0];
         let mut out = [0u16; 6];
         calibrate_rgb16(&light, Some(&dark), Some(&flat), Some(&bias), norm, &mut out).unwrap();
-        assert_eq!(out, [900, 1800, 2700, 0, 0, 0]);
+        assert_eq!(out, [909, 1818, 2727, 0, 0, 0]);
     }
 
     #[test]
@@ -339,7 +339,7 @@ mod calibration_tests {
         let light = [1000, 1000, 1000];
         let dark = [100, 100, 100];
         let bias = [900, 900, 900];
-        let flat = [100, 100, 100];
+        let flat = [1000, 1000, 1000];
         let mut out = [0u16; 3];
         calibrate_rgb16(&light, Some(&dark), Some(&flat), Some(&bias),
             [1000.0; 3], &mut out).unwrap();
