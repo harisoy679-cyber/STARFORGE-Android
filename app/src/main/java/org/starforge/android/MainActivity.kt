@@ -929,14 +929,15 @@ class MainActivity : Activity() {
             stage.contains("FITS", true) -> 91
             stage.contains("TIFF", true) -> 94
             stage.contains("JPEG", true) -> 97
+            stage.contains("sukses", true) || stage.contains("selesai", true) || stage.contains("complete", true) -> 100
             else -> previous
-        }.coerceIn(previous, 99)
+        }.coerceIn(previous, 100)
         if (isLive) lastLiveProgress = next else lastStackProgress = next
         bar.progress = next
         progressText.text = "$next% · Perkiraan · $stage"
         val stamp = java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.getDefault()).format(java.util.Date())
         val entry = "[$stamp] $stage"
-        if (!logBuffer.endsWith(entry)) {
+        if (!logBuffer.toString().trimEnd().endsWith(entry)) {
             logBuffer.append(entry).append('\n')
             val lines = logBuffer.lines().filter { it.isNotBlank() }.takeLast(160)
             logBuffer.setLength(0)
