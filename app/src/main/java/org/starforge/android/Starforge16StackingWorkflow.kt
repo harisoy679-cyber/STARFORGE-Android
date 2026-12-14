@@ -13,8 +13,13 @@ object Starforge16StackingWorkflow {
                 if (it.moveToFirst()) it.getString(0).orEmpty() else ""
             }.orEmpty()
         } catch (_: Exception) { uri.lastPathSegment.orEmpty() }
+        // SAF providers do not always expose the original filename. Prefer
+        // the provider MIME type as a second DNG signal so valid RAW files are
+        // not accidentally sent through the ordinary bitmap decoder.
+        val mimeType = try { context.contentResolver.getType(uri).orEmpty() } catch (_: Exception) { "" }
+        val isDng = name.endsWith(".dng", true) || mimeType.contains("dng", true)
         return when {
-            name.endsWith(".dng", true) -> Raw16DemosaicManager.convert(context, uri, inUse)
+            isDng -> Raw16DemosaicManager.convert(context, uri, inUse)
             name.endsWith(".fits", true) || name.endsWith(".fit", true) ||
                 name.endsWith(".fts", true) -> Fits16Converter.convert(context, uri)
             else -> StandardImage16Converter.convert(context, uri)
