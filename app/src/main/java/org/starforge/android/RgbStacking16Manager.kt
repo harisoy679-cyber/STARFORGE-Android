@@ -8,8 +8,11 @@ object RgbStacking16Manager {
     fun stack(
         inputFiles: List<File>,
         outputFile: File,
-        method: Int
+        method: Int,
+        onProgress: ((Float) -> Unit)? = null
     ): String {
+
+        if (Thread.currentThread().isInterrupted) throw InterruptedException("Proses stacking dibatalkan")
 
         if (inputFiles.size < 2) {
             return "ERROR|Minimal dua foto diperlukan"
@@ -41,11 +44,28 @@ object RgbStacking16Manager {
 
             val paths = canonicalPaths.toTypedArray()
 
-            val result = NativeBridge.stackRgbPpm16Files(
-                paths,
-                outputFile.absolutePath,
-                method
-            )
+            val poller = onProgress?.let { callback ->
+                Thread {
+                    try {
+                        while (!Thread.currentThread().isInterrupted) {
+                            callback(NativeBridge.stackingProgress16().coerceIn(0f, 1f))
+                            Thread.sleep(400)
+                        }
+                    } catch (_: InterruptedException) {
+                    } catch (_: Throwable) {
+                    }
+                }.apply { name = "STARFORGE-stack-progress"; isDaemon = true; start() }
+            }
+            val result = try {
+                NativeBridge.stackRgbPpm16Files(paths, outputFile.absolutePath, method)
+            } finally {
+                poller?.interrupt()
+            }
+
+            if (result.startsWith("CANCELLED|")) {
+                outputFile.delete()
+                throw InterruptedException("Proses stacking dibatalkan")
+            }
 
             if (!result.startsWith("OK|")) {
                 outputFile.delete()
@@ -59,6 +79,9 @@ object RgbStacking16Manager {
 
             "$result|${outputFile.length()}"
 
+        } catch (error: InterruptedException) {
+            outputFile.delete()
+            throw error
         } catch (error: UnsatisfiedLinkError) {
             "ERROR|Native 16-bit stacking engine tidak tersedia"
         } catch (error: Exception) {
