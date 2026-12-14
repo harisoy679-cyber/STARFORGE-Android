@@ -121,5 +121,10 @@ int main() {
  assert(!starforge::stackRgbFrames16Masked(mp,masks,2,0,nullptr));
  std::vector<const std::uint8_t*> shortMasks={m0.data()};
  assert(!starforge::stackRgbFrames16Masked(mp,shortMasks,2,0,maskedOut));
+ // Pixels with no valid contributing frame must be deterministic black.
+ std::vector<std::uint8_t> invalid0={0,0},invalid1={0,0},invalid2={0,0};
+ std::vector<const std::uint8_t*> noCoverage={invalid0.data(),invalid1.data(),invalid2.data()};
+ assert(starforge::stackRgbFrames16Masked(mp,noCoverage,2,0,maskedOut));
+ for (const auto value : maskedOut) assert(value == 0);
  std::cout<<"PASS: Average, Median, MAD Sigma Clipping, Kappa-Sigma and Median Kappa-Sigma Clipping, outlier rejection, even median, flat normalization histogram, 100-frame and 1,000-frame robust stress, full-range and invalid-input checks\n";
 }
