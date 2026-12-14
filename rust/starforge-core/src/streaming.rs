@@ -177,6 +177,7 @@ fn read_tile(f: &mut File, meta: &Ppm16, y: usize, x: usize, rows: usize, cols: 
         f.read_exact(&mut bytes[..length]).map_err(|_| StreamError::ReadInput)?;
     } else {
         for row in 0..rows {
+            if STACK_CANCELLED.load(Ordering::Acquire) { return Err(StreamError::Cancelled); }
             let row_offset = (y + row).checked_mul(row_bytes).ok_or(StreamError::Overflow)?;
             let x_offset = x.checked_mul(6).ok_or(StreamError::Overflow)?;
             let byte_offset = row_offset.checked_add(x_offset).ok_or(StreamError::Overflow)?;
@@ -208,7 +209,10 @@ pub fn stack_ppm16_files(paths: &[PathBuf], output: &Path, method: i32) -> Resul
         p == output || (normalized_output.is_some() && fs::canonicalize(p).ok() == normalized_output)
     }) { return Err(StreamError::InvalidInput); }
     let mut metadata = Vec::with_capacity(paths.len());
-    for p in paths { metadata.push(inspect(p)?); }
+    for p in paths {
+        if STACK_CANCELLED.load(Ordering::Acquire) { return Err(StreamError::Cancelled); }
+        metadata.push(inspect(p)?);
+    }
     let width = metadata[0].width;
     let height = metadata[0].height;
     if metadata.iter().any(|m| m.width != width || m.height != height) {
