@@ -7,7 +7,6 @@ import java.io.File
 
 object Starforge16StackingWorkflow {
     private const val REGISTRATION_TOLERANCE_PX = 1.0
-    private const val MIN_RELATIVE_QUALITY = 0.6
     private fun convert(context: Context, uri: Uri, inUse: Collection<File> = emptyList()): Result<File> {
         val name = try {
             context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
@@ -381,12 +380,11 @@ object Starforge16StackingWorkflow {
             if (starCounts[referenceIndex] < 8 || quality[referenceIndex][3] <= 0.0) {
                 return "ERROR|Tidak ditemukan cukup bintang tajam untuk registrasi pada seluruh LIGHT"
             }
-            val bestScore = quality[referenceIndex][3]
-            val qualityRejected = quality.indices.filter {
-                it != referenceIndex && quality[it][3] < bestScore * MIN_RELATIVE_QUALITY
-            }.toSet()
-            val survivingByQuality = grayFiles.size - qualityRejected.size
-            val rejectedForQuality = if (survivingByQuality >= 2) qualityRejected else emptySet()
+            // Quality selects the sharpest registration reference, but is not
+            // a hard LIGHT-frame rejection criterion. A softer frame can still
+            // contribute real nebula signal and improve final SNR when its stars
+            // register reliably. Reject it only if registration/overlap checks fail.
+            val rejectedForQuality = emptySet<Int>()
             val transforms = mutableListOf(doubleArrayOf(1.0, 0.0, 0.0, 0.0, 1.0, 0.0))
             val registrationReports = mutableListOf<String>()
             val registeredLights = mutableListOf<File>()
