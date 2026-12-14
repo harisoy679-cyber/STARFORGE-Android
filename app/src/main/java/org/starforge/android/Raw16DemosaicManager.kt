@@ -51,16 +51,21 @@ object Raw16DemosaicManager {
 
     private fun trimCache(directory: File, keep: File, inUse: Collection<File>) {
         if (cacheTrimCounter.incrementAndGet() % CACHE_TRIM_INTERVAL != 0) return
+        // List cache entries once. Most sessions remain below the limit, so do
+        // not canonicalize and sort every entry unless eviction is actually needed.
+        val cacheFiles = directory.listFiles()?.filter {
+            it.isFile && it.name.startsWith(CACHE_PREFIX)
+        } ?: return
+        var total = cacheFiles.sumOf { it.length() }
+        if (total <= MAX_CACHE_BYTES) return
+
         val protectedPaths = (inUse + keep).mapNotNull {
             try { it.canonicalPath } catch (_: Exception) { null }
         }.toSet()
-        val files = directory.listFiles()?.filter {
-            it.isFile && it.name.startsWith(CACHE_PREFIX) &&
-                (try { it.canonicalPath !in protectedPaths } catch (_: Exception) { true })
-        }?.sortedBy { it.lastModified() } ?: return
-        var total = (directory.listFiles()?.filter { it.isFile && it.name.startsWith(CACHE_PREFIX) }
-            ?.sumOf { it.length() } ?: 0L)
-        for (file in files) {
+        val evictionCandidates = cacheFiles.filter {
+            try { it.canonicalPath !in protectedPaths } catch (_: Exception) { true }
+        }.sortedBy { it.lastModified() }
+        for (file in evictionCandidates) {
             if (total <= MAX_CACHE_BYTES) break
             val size = file.length()
             if (file.delete()) total -= size
