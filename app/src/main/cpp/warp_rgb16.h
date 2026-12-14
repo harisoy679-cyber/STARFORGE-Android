@@ -68,41 +68,22 @@ inline bool warpRgbPpm16File(const std::string& inputPath,const std::string& out
   auto weights=[](double t,double w[4]){const double t2=t*t,t3=t2*t;
    w[0]=(-t3+2.0*t2-t)*0.5;w[1]=(3.0*t3-5.0*t2+2.0)*0.5;
    w[2]=(-3.0*t3+4.0*t2+t)*0.5;w[3]=(t3-t2)*0.5;};
-  // The affine map is linear. Step source coordinates across each output
-  // row instead of evaluating the full affine transform for every pixel.
-  // This hot loop runs for every pixel of every LIGHT frame.
   auto render=[&](int begin,int end){for(int y=begin;y<end;++y){
    unsigned char* dst=band.data()+static_cast<std::size_t>(y)*static_cast<std::size_t>(outputWidth)*6U;
-   const double ry=static_cast<double>(cropY+by+y);
-   double sx=t[0]*static_cast<double>(cropX)+t[1]*ry+t[2];
-   double sy=t[3]*static_cast<double>(cropX)+t[4]*ry+t[5];
-   for(int x=0;x<outputWidth;++x){
-    const double px=std::clamp(sx,0.0,maxX-1e-6);
-    const double py=std::clamp(sy,0.0,maxY-1e-6);
-    const long x0=static_cast<long>(std::floor(px));
-    const long y0=static_cast<long>(std::floor(py));
-    double wx[4],wy[4];
-    weights(px-static_cast<double>(x0),wx);
-    weights(py-static_cast<double>(y0),wy);
+   double ry=static_cast<double>(cropY+by+y);
+   for(int x=0;x<outputWidth;++x){double rx=static_cast<double>(cropX+x);
+    double sx=std::clamp(mapX(rx,ry),0.0,maxX-1e-6),sy=std::clamp(mapY(rx,ry),0.0,maxY-1e-6);
+    long x0=static_cast<long>(std::floor(sx)),y0=static_cast<long>(std::floor(sy));
+    double wx[4],wy[4];weights(sx-static_cast<double>(x0),wx);weights(sy-static_cast<double>(y0),wy);
     for(int c=0;c<3;++c){
-     // Preserve the reference bicubic accumulation order exactly. The
-     // separable rewrite changed floating-point rounding by one unit at
-     // isolated pixels, which broke bit-exact regression parity.
      double acc=0.0,mn=1e300,mx=-1e300;
-     for(int j=0;j<4;++j)for(int i=0;i<4;++i)
-      acc+=wy[j]*wx[i]*sample(y0-1+j,x0-1+i,c);
-     for(int j=1;j<=2;++j)for(int i=1;i<=2;++i){
-      const double value=sample(y0-1+j,x0-1+i,c);
-      mn=std::min(mn,value);mx=std::max(mx,value);
-     }
-     const long value=std::clamp<long>(std::lround(std::clamp(acc,mn,mx)),0L,65535L);
+     for(int j=0;j<4;++j){double row=0.0;
+      for(int i=0;i<4;++i)row+=wx[i]*sample(y0-1+j,x0-1+i,c);
+      acc+=wy[j]*row;}
+     for(int j=1;j<=2;++j)for(int i=1;i<=2;++i){const double v=sample(y0-1+j,x0-1+i,c);mn=std::min(mn,v);mx=std::max(mx,v);}
+     long value=std::clamp<long>(std::lround(std::clamp(acc,mn,mx)),0L,65535L);
      unsigned char* q=dst+static_cast<std::size_t>(x)*6U+static_cast<std::size_t>(c)*2U;
-     q[0]=static_cast<unsigned char>(value>>8);q[1]=static_cast<unsigned char>(value&255);
-    }
-    sx+=t[0];
-    sy+=t[3];
-   }
-  }};
+     q[0]=static_cast<unsigned char>(value>>8);q[1]=static_cast<unsigned char>(value&255);}}}};
   if(workers<=1||rows<8)render(0,rows);else{
    std::vector<std::thread> pool;int chunk=(rows+static_cast<int>(workers)-1)/static_cast<int>(workers);
    for(std::size_t w=0;w<workers;++w){int begin=static_cast<int>(w)*chunk,end=std::min(rows,begin+chunk);
