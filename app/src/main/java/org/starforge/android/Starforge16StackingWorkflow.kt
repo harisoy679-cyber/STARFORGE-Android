@@ -543,7 +543,9 @@ object Starforge16StackingWorkflow {
             val backgroundApplied = try {
                 AstroPostProcessing.removeBackgroundGradient16(
                     output.absolutePath, gradientCorrected.absolutePath,
-                    gridSize = 128, strength = 0.35
+                    // A broader, weaker model is less likely to subtract diffuse
+                    // nebula emission as if it were a background gradient.
+                    gridSize = 256, strength = 0.25
                 )
             } catch (_: Throwable) { false }
             val backgroundSource = if (
