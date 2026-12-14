@@ -521,18 +521,33 @@ object Starforge16StackingWorkflow {
                 onProgress("Integrasi Rust: ${(fraction * 100f).toInt().coerceIn(0, 100)}%")
             }
             if (!result.startsWith("OK|")) { output.delete(); return result }
-            // Apply restrained, edge-aware denoising after integration. The native
-            // pass streams three scanlines only: chroma speckle is reduced more
-            // strongly than luminance so faint nebula structure and star edges remain.
-            // Keep the untouched integrated master as a fallback if denoising fails.
-            onProgress("Mengurangi noise warna dan luminance secara edge-aware")
-            val exportSource = output
+            // Correct only broad illumination gradients before denoising. The
+            // coarse 128 px model and restrained strength reduce vignetting/airglow
+            // without trying to model small nebula structures as background.
+            val gradientCorrected = File(output.parentFile, output.nameWithoutExtension + "_gradient.ppm")
+            onProgress("Mengestimasi dan mengoreksi gradien background secara konservatif")
+            val backgroundApplied = try {
+                AstroPostProcessing.removeBackgroundGradient16(
+                    output.absolutePath, gradientCorrected.absolutePath,
+                    gridSize = 128, strength = 0.35
+                )
+            } catch (_: Throwable) { false }
+            val backgroundSource = if (
+                backgroundApplied && gradientCorrected.isFile && gradientCorrected.length() > 32L
+            ) gradientCorrected else output
+
+            // Reduce chroma speckle after background correction. Preserve the
+            // 16-bit integrated master as fallback if either optional stage fails.
+            onProgress("Mengurangi noise warna secara edge-aware")
             val enhanced = File(output.parentFile, output.nameWithoutExtension + "_denoised.ppm")
             val denoiseApplied = try {
-                AstroPostProcessing.denoiseChroma16(output.absolutePath, enhanced.absolutePath, 0.55)
+                AstroPostProcessing.denoiseChroma16(
+                    backgroundSource.absolutePath, enhanced.absolutePath, 0.35
+                )
             } catch (_: Throwable) { false }
-            val finalSource = if (denoiseApplied && enhanced.isFile && enhanced.length() > 32L) enhanced else output
-            val gradientCorrected = File(output.parentFile, output.nameWithoutExtension + "_gradient.ppm")
+            val finalSource = if (
+                denoiseApplied && enhanced.isFile && enhanced.length() > 32L
+            ) enhanced else backgroundSource
             val fits = File(context.getExternalFilesDir(null) ?: context.filesDir,
                 "STARFORGE_16BIT_" + System.currentTimeMillis() + ".fits")
             var tiffGalleryResult = "TIFF:NOT_SAVED"
@@ -580,11 +595,11 @@ object Starforge16StackingWorkflow {
                 // selected result. Remove it only when denoising failed.
                 if (finalSource != enhanced && enhanced.exists()) enhanced.delete()
                 if (finalSource != output && output.exists()) output.delete()
-                if (gradientCorrected.exists()) gradientCorrected.delete()
+                if (finalSource != gradientCorrected && gradientCorrected.exists()) gradientCorrected.delete()
                         }
             "OK|OUTPUT:" + finalSource.absolutePath + "|REGISTERED:" + registrationReports.joinToString(",") +
                 "|CROP:" + crop.width + "x" + crop.height +
-                "|BACKGROUND:" + (exportSource == gradientCorrected) + "|DENOISE:" + (finalSource == enhanced) + "|FITS:" + fits.absolutePath + "|" + tiffGalleryResult + "|" + galleryResult
+                "|BACKGROUND:" + backgroundApplied + "|DENOISE:" + (finalSource == enhanced) + "|FITS:" + fits.absolutePath + "|" + tiffGalleryResult + "|" + galleryResult
         } catch (error: InterruptedException) {
             "ERROR|Proses stacking dibatalkan"
         } catch (error: OutOfMemoryError) {
