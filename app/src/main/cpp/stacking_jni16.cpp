@@ -1,6 +1,7 @@
 
 #include <jni.h>
-#include "calibration_math16.h"\n#include "starforge_core.h"
+#include "calibration_math16.h"
+#include "starforge_core.h"
 
 #include "stacking_engine16.h"
 #include "streamutil16.h"
@@ -621,7 +622,7 @@ Java_org_starforge_android_DssNativeBridge_calibrateRgbPpm16(
         }
         std::ofstream out(outName,std::ios::binary|std::ios::trunc);
         if(!out) return JNI_FALSE;
-        out<<"P6\\n"<<light.width<<" "<<light.height<<"\\n65535\\n";
+        out<<"P6\n"<<light.width<<" "<<light.height<<"\n65535\n";
         const std::uint32_t flags=(hd?1U:0U)|(hf?2U:0U)|(hb?4U:0U);
         for(std::size_t y=0;y<light.height;y++){
             if(!light.file.read((char*)l.data(),(std::streamsize)bytes)||
