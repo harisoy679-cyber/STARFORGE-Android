@@ -1,5 +1,6 @@
 #include "stacking_engine16.h"
 #include "calibration_math16.h"
+#include "hot_pixel_correction.h"
 #include <array>
 #include <cassert>
 #include <cstdint>
@@ -186,4 +187,20 @@ int main() {
  for(int mode : {2,4}) {
    assert(starforge::stackRgbFrames16(p,1,mode,out));
    assert(out[0]>=101 && out[0]<=104);
+ }
+
+ // Sensor-domain defect correction: remove an isolated hot photosite,
+ // but retain a spatially supported star-like signal.
+ {
+   constexpr std::size_t w=13, h=13;
+   std::vector<std::uint16_t> mosaic(w*h,100);
+   mosaic[6*w+6]=1000;
+   // A compact PSF footprint on the same CFA phase has neighbour support.
+   for(std::size_t y : {4U,6U,8U})
+     for(std::size_t x : {4U,6U,8U})
+       mosaic[y*w+x]=500;
+   const std::size_t repaired=starforge::correctIsolatedBayerHotPixels(mosaic.data(),w,h);
+   assert(repaired>=1);
+   assert(mosaic[6*w+6]==500); // overwritten by the supported star cluster
+   assert(starforge::correctIsolatedBayerHotPixels(nullptr,w,h)==0);
  }
