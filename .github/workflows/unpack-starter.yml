@@ -9,6 +9,7 @@ on:
       - "*.zip"
       - "app/**"
       - "app/src/main/cpp/**"
+      - "rust/**"
       - "tests/**"
       - "docs/**"
       - "build.gradle.kts"
