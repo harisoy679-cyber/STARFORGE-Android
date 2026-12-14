@@ -70,11 +70,11 @@ class MainActivity : Activity() {
     @Volatile private var activeStackThread: Thread? = null
     @Volatile private var cancelStackRequested = false
 
-    private val bg = Color.rgb(8, 11, 16)
-    private val panel = Color.rgb(26, 29, 36)
-    private val accent = Color.rgb(160, 166, 184)
-    private val white = Color.WHITE
-    private val muted = Color.rgb(176, 182, 193)
+    private val bg = Color.rgb(9, 13, 22)
+    private val panel = Color.rgb(21, 30, 45)
+    private val accent = Color.rgb(101, 201, 216)
+    private val white = Color.rgb(229, 234, 242)
+    private val muted = Color.rgb(157, 171, 190)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -156,7 +156,7 @@ class MainActivity : Activity() {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
             setPadding(dp(16), dp(8), dp(16), dp(8))
-            setBackgroundColor(Color.rgb(9, 11, 20))
+            setBackgroundColor(Color.rgb(11, 17, 29))
         }
         val brand = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
         val logo = ImageView(this).apply { setImageResource(R.drawable.starforge_logo); scaleType = ImageView.ScaleType.FIT_CENTER }
@@ -195,7 +195,7 @@ class MainActivity : Activity() {
                 textSize = 31f
                 gravity = Gravity.CENTER
                 setTextColor(white)
-                background = rounded(Color.rgb(39, 42, 52), 11)
+                background = rounded(Color.rgb(38, 54, 75), 11)
                 contentDescription = "Kembali ke Home"
                 isClickable = true
                 isFocusable = true
@@ -230,7 +230,7 @@ class MainActivity : Activity() {
             setPadding(dp(18), dp(18), dp(18), dp(18))
             background = GradientDrawable(
                 GradientDrawable.Orientation.TL_BR,
-                intArrayOf(Color.rgb(37, 39, 51), Color.rgb(23, 25, 33), Color.rgb(20, 23, 30))
+                intArrayOf(Color.rgb(38, 54, 75), Color.rgb(21, 30, 45), Color.rgb(15, 23, 36))
             ).apply { cornerRadius = dp(18).toFloat() }
         }
         val heroTop = LinearLayout(this).apply {
@@ -250,7 +250,7 @@ class MainActivity : Activity() {
             return LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
                 setPadding(dp(11), dp(9), dp(11), dp(9))
-                background = rounded(Color.rgb(31, 34, 43), 11)
+                background = rounded(Color.rgb(26, 39, 56), 11)
                 addView(label(value, 18f, white, true))
                 addView(label(caption, 9f, muted, false), margin(0, 2, 0, 0))
             }
@@ -274,7 +274,7 @@ class MainActivity : Activity() {
         sessionHeader.addView(sessionInfo, LinearLayout.LayoutParams(0, -2, 1f))
         sessionHeader.addView(label("LIBRARY  ›", 10f, accent, true).apply {
             setPadding(dp(10), dp(8), dp(10), dp(8))
-            background = rounded(Color.rgb(39, 42, 52), 9)
+            background = rounded(Color.rgb(38, 54, 75), 9)
             setOnClickListener { navigateTo(1) }
         })
         session.addView(sessionHeader)
@@ -286,7 +286,7 @@ class MainActivity : Activity() {
             val tile = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
-                setPadding(dp(14), dp(13), dp(13), dp(13))
+                setPadding(dp(11), dp(10), dp(11), dp(10))
                 background = rounded(Color.rgb(26, 29, 37), 14)
                 isClickable = true
                 isFocusable = true
@@ -294,7 +294,7 @@ class MainActivity : Activity() {
             }
             val glyph = label(icon, 20f, accent, true).apply {
                 gravity = Gravity.CENTER
-                background = rounded(Color.rgb(43, 44, 57), 11)
+                background = rounded(Color.rgb(31, 49, 68), 11)
             }
             tile.addView(glyph, LinearLayout.LayoutParams(dp(43), dp(43)))
             val copy = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
@@ -316,15 +316,15 @@ class MainActivity : Activity() {
                 isFocusable = true
                 setOnClickListener { navigateTo(index) }
             }
-            tile.addView(label(icon, 25f, Color.rgb(151, 157, 255), true))
+            tile.addView(label(icon, 25f, Color.rgb(101, 201, 216), true))
             tile.addView(label(title, 13f, white, true), margin(0, 5, 0, 0))
             tile.addView(label(subtitle, 9f, muted, false), margin(0, 3, 0, 0))
             return tile
         }
-        featureRow1.addView(featureTile("▤", "Stacking", "Combine your photos", 2, Color.rgb(23, 39, 65)), LinearLayout.LayoutParams(0, dp(112), 1f).apply { marginEnd = dp(7) })
-        featureRow1.addView(featureTile("✦", "Processing", "Enhance your image", 5, Color.rgb(43, 29, 67)), LinearLayout.LayoutParams(0, dp(112), 1f).apply { marginStart = dp(7) })
-        featureRow2.addView(featureTile("◉", "Live Stack", "Progressive integration", 3, Color.rgb(23, 54, 48)), LinearLayout.LayoutParams(0, dp(112), 1f).apply { marginEnd = dp(7) })
-        featureRow2.addView(featureTile("⚙", "Settings", "Configure workspace", 4, Color.rgb(59, 39, 29)), LinearLayout.LayoutParams(0, dp(112), 1f).apply { marginStart = dp(7) })
+        featureRow1.addView(featureTile("▤", "Stacking", "Combine your photos", 2, Color.rgb(24, 48, 68)), LinearLayout.LayoutParams(0, dp(112), 1f).apply { marginEnd = dp(7) })
+        featureRow1.addView(featureTile("✦", "Processing", "Enhance your image", 5, Color.rgb(29, 45, 64)), LinearLayout.LayoutParams(0, dp(112), 1f).apply { marginStart = dp(7) })
+        featureRow2.addView(featureTile("◉", "Live Stack", "Progressive integration", 3, Color.rgb(25, 53, 62)), LinearLayout.LayoutParams(0, dp(112), 1f).apply { marginEnd = dp(7) })
+        featureRow2.addView(featureTile("⚙", "Settings", "Configure workspace", 4, Color.rgb(38, 54, 75)), LinearLayout.LayoutParams(0, dp(112), 1f).apply { marginStart = dp(7) })
         home.addView(featureRow1, margin(0, 0, 0, 10))
         home.addView(featureRow2, margin(0, 0, 0, 18))
         home.addView(destinationCard("▦", "Frame Library", "Organize light and calibration frames", 1), margin(0, 0, 0, 9))
@@ -369,7 +369,7 @@ class MainActivity : Activity() {
             row.addView(label(pair.second, 10f, muted, false), margin(0, 2, 0, 0))
             pipeline.addView(row)
             if (index != pipelineRows.lastIndex) {
-                val line = android.view.View(this).apply { setBackgroundColor(Color.rgb(48, 50, 60)) }
+                val line = android.view.View(this).apply { setBackgroundColor(Color.rgb(43, 59, 78)) }
                 pipeline.addView(line, LinearLayout.LayoutParams(-1, dp(1)))
             }
         }
@@ -1648,7 +1648,7 @@ class MainActivity : Activity() {
     private fun card(): LinearLayout {
         return LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(13), dp(12), dp(13), dp(12))
+            setPadding(dp(11), dp(9), dp(11), dp(9))
             background = rounded(panel, 13)
         }
     }
