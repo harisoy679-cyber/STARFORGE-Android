@@ -68,7 +68,7 @@ object RgbStacking16Manager {
             }
 
             if (!result.startsWith("OK|")) {
-                outputFile.delete()
+                // Keep any previous valid output intact; Rust writes to a unique temporary file.
                 return result
             }
 
@@ -80,7 +80,6 @@ object RgbStacking16Manager {
             "$result|${outputFile.length()}"
 
         } catch (error: InterruptedException) {
-            outputFile.delete()
             throw error
         } catch (error: UnsatisfiedLinkError) {
             "ERROR|Native 16-bit stacking engine tidak tersedia"
