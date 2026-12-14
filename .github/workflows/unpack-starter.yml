@@ -240,7 +240,7 @@ jobs:
 
             git clone \
               --depth 1 \
-              --branch 0.21.4 \
+              --branch 0.22.3 \
               https://github.com/LibRaw/LibRaw.git \
               "$SRC"
 
