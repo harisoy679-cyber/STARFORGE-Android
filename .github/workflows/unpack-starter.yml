@@ -1,6 +1,7 @@
 
 name: Build STARFORGE APK and Source ZIP
 # Trigger includes native and Kotlin source changes.
+# Validate explicit Rust stack preparation and cancellation ordering.
 
 on:
   push:
