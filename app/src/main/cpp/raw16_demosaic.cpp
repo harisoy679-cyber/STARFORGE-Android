@@ -2,6 +2,7 @@
 #include <jni.h>
 #include <libraw/libraw.h>
 #include "streamutil16.h"
+#include "hot_pixel_correction.h"
 
 #include <cstdint>
 #include <fstream>
@@ -50,6 +51,17 @@ Java_org_starforge_android_NativeBridge_demosaicRawToPpm16(
         status = processor.unpack();
         if (status != LIBRAW_SUCCESS) {
             return result("ERROR|Unpack failed: " + std::to_string(status));
+        }
+
+        // Correct isolated hot photosites in the Bayer sensor domain before
+        // demosaic and registration. Linear DNGs without raw_image are skipped.
+        if (processor.imgdata.rawdata.raw_image != nullptr) {
+            const std::size_t rawWidth = processor.imgdata.sizes.raw_width;
+            const std::size_t rawHeight = processor.imgdata.sizes.raw_height;
+            if (rawWidth >= 5 && rawHeight >= 5) {
+                starforge::correctIsolatedBayerHotPixels(
+                    processor.imgdata.rawdata.raw_image, rawWidth, rawHeight);
+            }
         }
 
         processor.imgdata.params.output_bps = 16;

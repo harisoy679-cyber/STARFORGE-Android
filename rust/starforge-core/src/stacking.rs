@@ -11,6 +11,8 @@ fn median_twice<T:Copy+Ord+Into<u64>>(v:&mut [T])->u64{
  if n%2==1{hi*2}else{lo.iter().copied().max().map(Into::into).unwrap_or(0)+hi}
 }
 fn average(v:&[u16])->f64{if v.is_empty(){0.0}else{v.iter().map(|&x|u64::from(x)).sum::<u64>() as f64/v.len() as f64}}
+/// Conservative signal-dependent noise floor for quantized 16-bit linear data.
+fn noise_floor(center:f64)->f64{16.0_f64.max(2.5*(center.max(0.0)+1.0).sqrt())}
 fn refill(dst:&mut Vec<u16>,src:&[u16]){dst.clear();dst.extend_from_slice(src)}
 fn kappa(v:&[u16],w:&mut Vec<u16>,f:&mut Vec<u16>)->f64{
  if v.len()<3{return average(v)} refill(w,v);
@@ -19,17 +21,18 @@ fn kappa(v:&[u16],w:&mut Vec<u16>,f:&mut Vec<u16>)->f64{
  if f.len()<2||f.len()==w.len(){break}refill(w,f)} average(w)
 }
 fn mad_sigma(v:&[u16],w:&mut Vec<u16>,dev:&mut Vec<u32>,f:&mut Vec<u16>)->f64{
- if v.len()<3{return average(v)}refill(w,v);
+ if v.len()<5{return average(v)}refill(w,v);
  for _ in 0..3{if w.len()<3{break}let c2=median_twice(w);dev.clear();dev.extend(w.iter().map(|&x|{let x2=u64::from(x)*2;x2.abs_diff(c2) as u32}));
  let mad4=median_twice(dev);f.clear();
- if mad4==0{f.extend(w.iter().copied().filter(|&x|(u64::from(x)*2).abs_diff(c2)<=4));if f.is_empty(){return c2 as f64*0.5}refill(w,f);break}
- let threshold=3.7065*mad4 as f64*0.5;f.extend(w.iter().copied().filter(|&x|((u64::from(x)*2).abs_diff(c2) as f64)<=threshold));
+ let center=c2 as f64*0.5;
+ let threshold=(3.7065*mad4 as f64*0.5).max(noise_floor(center));
+ f.extend(w.iter().copied().filter(|&x|((u64::from(x)*2).abs_diff(c2) as f64)<=threshold*2.0));
  if f.is_empty(){return c2 as f64*0.5}if f.len()==w.len(){break}refill(w,f)}average(w)
 }
 fn median_kappa(v:&[u16],w:&mut Vec<u16>,dev:&mut Vec<u32>,f:&mut Vec<u16>)->f64{
- if v.len()<3{return average(v)}refill(w,v);
- for _ in 0..5{if w.len()<3{break}let center=median_twice(w) as f64*0.5;dev.clear();dev.extend(w.iter().map(|&x|((f64::from(x)-center).abs()*2.0).round() as u32));
- let mad=median_twice(dev) as f64*0.25;let sigma=1.4826*mad;let limit=if sigma>0.0{2.5*sigma}else{2.0};
+ if v.len()<5{return average(v)}refill(w,v);
+ for _ in 0..5{if w.len()<5{break}let center=median_twice(w) as f64*0.5;dev.clear();dev.extend(w.iter().map(|&x|((f64::from(x)-center).abs()*2.0).round() as u32));
+ let mad=median_twice(dev) as f64*0.25;let sigma=1.4826*mad;let limit=(2.5*sigma).max(noise_floor(center));
  f.clear();f.extend(w.iter().copied().filter(|&x|(f64::from(x)-center).abs()<=limit));if f.len()<2||f.len()==w.len(){break}refill(w,f)}average(w)
 }
 #[derive(Default)]struct Scratch{samples:Vec<u16>,work:Vec<u16>,filtered:Vec<u16>,deviations:Vec<u32>}
