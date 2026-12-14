@@ -24,6 +24,7 @@ import android.widget.Spinner
 import android.widget.TextView
 import android.widget.Toast
 import java.io.File
+import java.io.FileOutputStream
 import java.util.concurrent.Executors
 
 class MainActivity : Activity() {
@@ -243,8 +244,18 @@ class MainActivity : Activity() {
         hero.addView(milkyWayPhoto, FrameLayout.LayoutParams(-1, -1))
         Thread {
             try {
-                val imageUrl = URL("https://d9-wret.s3.us-west-2.amazonaws.com/assets/palladium/production/s3fs-public/thumbnails/image/A.BARTH_.15.MILKYWAY.05252019.jpg")
-                val bitmap = imageUrl.openConnection().apply { connectTimeout = 10000; readTimeout = 15000 }.getInputStream().use { BitmapFactory.decodeStream(it) }
+                // Reuse the downloaded photograph on later launches, including offline sessions.
+                val cachedPhoto = File(filesDir, "starforge_milkyway_usgs.jpg")
+                if (!cachedPhoto.exists() || cachedPhoto.length() < 16_000L) {
+                    val imageUrl = URL("https://d9-wret.s3.us-west-2.amazonaws.com/assets/palladium/production/s3fs-public/thumbnails/image/A.BARTH_.15.MILKYWAY.05252019.jpg")
+                    val connection = imageUrl.openConnection().apply { connectTimeout = 12000; readTimeout = 20000 }
+                    val tempPhoto = File(filesDir, "starforge_milkyway_usgs.tmp")
+                    connection.getInputStream().use { input ->
+                        FileOutputStream(tempPhoto).use { output -> input.copyTo(output) }
+                    }
+                    if (tempPhoto.length() >= 16_000L) tempPhoto.renameTo(cachedPhoto) else tempPhoto.delete()
+                }
+                val bitmap = if (cachedPhoto.exists()) BitmapFactory.decodeFile(cachedPhoto.absolutePath) else null
                 if (bitmap != null) runOnUiThread { milkyWayPhoto.setImageBitmap(bitmap) }
             } catch (_: Exception) { }
         }.start()
