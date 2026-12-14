@@ -218,7 +218,8 @@ jobs:
             automake \
             libtool \
             pkg-config \
-            make
+            make \
+            libraw-dev
 
           NDK="$ANDROID_HOME/ndk/27.2.12479018"
 
@@ -293,6 +294,21 @@ jobs:
           test -f "$DEST/lib/armeabi-v7a/libraw.a"
 
           echo "LibRaw berhasil dibangun."
+
+      # Decode a real, checksum-pinned DNG using the same 16-bit RGB settings
+      # as raw16_demosaic.cpp. This is a decoder smoke test, not a full device test.
+      - name: Test real DNG decoding with LibRaw
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl -fsSL \
+            https://samplefiles-cdn.com/image/dng/sample-raw-1600x1200.dng \
+            -o "$RUNNER_TEMP/sample-raw-1600x1200.dng"
+          echo "80d7bedf57cb6146dd56cbc3b14526962114c647fd38c678cc15f09c5642e939  $RUNNER_TEMP/sample-raw-1600x1200.dng" | sha256sum -c
+          c++ -std=c++17 -O2 tests/native/raw16_dng_smoke.cpp \
+            $(pkg-config --cflags --libs libraw) \
+            -o "$RUNNER_TEMP/raw16_dng_smoke"
+          "$RUNNER_TEMP/raw16_dng_smoke" "$RUNNER_TEMP/sample-raw-1600x1200.dng"
 
       # 8. Uji native stacking engine sebelum membuat APK
       - name: Run native stacking regression tests
