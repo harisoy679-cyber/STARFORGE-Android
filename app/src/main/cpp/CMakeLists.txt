@@ -91,6 +91,13 @@ set_target_properties(libraw PROPERTIES
     INTERFACE_INCLUDE_DIRECTORIES "${LIBRAW_ROOT}/include"
 )
 
+# LibRaw uses libjpeg-turbo for lossy-compressed DNG and zlib for Deflate DNG.
+add_library(starforge_jpeg STATIC IMPORTED)
+set_target_properties(starforge_jpeg PROPERTIES
+    IMPORTED_LOCATION "${LIBRAW_ROOT}/lib/${ANDROID_ABI}/libjpeg.a"
+    INTERFACE_INCLUDE_DIRECTORIES "${LIBRAW_ROOT}/jpeg/${ANDROID_ABI}"
+)
+
 set(STARFORGE_RUST_LIB "${CMAKE_CURRENT_SOURCE_DIR}/rust-libs/${ANDROID_ABI}/libstarforge_core.a")
 if(NOT EXISTS "${STARFORGE_RUST_LIB}")
     message(FATAL_ERROR "Missing Rust core for ${ANDROID_ABI}: ${STARFORGE_RUST_LIB}. Build the Rust Android targets before CMake.")
@@ -121,4 +128,4 @@ target_compile_options(starforge_native PRIVATE
     -fno-math-errno
 )
 
-target_link_libraries(starforge_native PRIVATE starforge_rust libraw skyshot z android log dl m)
+target_link_libraries(starforge_native PRIVATE starforge_rust libraw starforge_jpeg skyshot z android log dl m)
