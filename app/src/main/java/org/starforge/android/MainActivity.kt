@@ -14,6 +14,9 @@ import android.view.Gravity
 import android.widget.ArrayAdapter
 import android.widget.Button
 import android.widget.ImageView
+import android.widget.FrameLayout
+import android.graphics.BitmapFactory
+import java.net.URL
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.SeekBar
@@ -231,13 +234,36 @@ class MainActivity : Activity() {
             setPadding(dp(14), dp(12), dp(14), dp(12))
             background = GradientDrawable().apply { setColor(Color.rgb(13,25,37)); cornerRadius = dp(15).toFloat(); setStroke(dp(1), Color.rgb(43,65,84)) }
         }
-        val hero = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(dp(8),dp(24),dp(8),dp(24)); background = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(Color.rgb(4,17,32),Color.rgb(10,38,59),bg)).apply { cornerRadius = dp(14).toFloat() } }
-        hero.addView(ImageView(this).apply { setImageResource(R.drawable.starforge_logo); scaleType = ImageView.ScaleType.FIT_CENTER }, LinearLayout.LayoutParams(dp(82),dp(76)))
+        val hero = FrameLayout(this).apply {
+            background = GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                intArrayOf(Color.rgb(4,17,32), Color.rgb(10,38,59), bg)).apply { cornerRadius = dp(14).toFloat() }
+            clipToOutline = true
+        }
+        val milkyWayPhoto = ImageView(this).apply { scaleType = ImageView.ScaleType.CENTER_CROP }
+        hero.addView(milkyWayPhoto, FrameLayout.LayoutParams(-1, -1))
+        Thread {
+            try {
+                val imageUrl = URL("https://d9-wret.s3.us-west-2.amazonaws.com/assets/palladium/production/s3fs-public/thumbnails/image/A.BARTH_.15.MILKYWAY.05252019.jpg")
+                val bitmap = imageUrl.openConnection().apply { connectTimeout = 10000; readTimeout = 15000 }.getInputStream().use { BitmapFactory.decodeStream(it) }
+                if (bitmap != null) runOnUiThread { milkyWayPhoto.setImageBitmap(bitmap) }
+            } catch (_: Exception) { }
+        }.start()
+        hero.addView(android.view.View(this).apply {
+            background = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
+                intArrayOf(0xAA020914.toInt(), 0x33020A14, 0x99020914.toInt()))
+        }, FrameLayout.LayoutParams(-1, -1))
+        val heroContent = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(8), dp(24), dp(8), dp(24))
+        }
+        heroContent.addView(ImageView(this).apply { setImageResource(R.drawable.starforge_logo); scaleType = ImageView.ScaleType.FIT_CENTER },
+            LinearLayout.LayoutParams(dp(82), dp(76)))
         val heroText = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        heroText.addView(label("STARFORGE",25f,white,true))
-        heroText.addView(label("Astrophotography Stacking",12f,muted,false), margin(0,3,0,0))
-        hero.addView(heroText, LinearLayout.LayoutParams(0,-2,1f))
-        hero.addView(label("⚙",22f,white,true).apply { setOnClickListener { navigateTo(4) } })
+        heroText.addView(label("STARFORGE", 25f, white, true))
+        heroText.addView(label("Astrophotography Stacking", 12f, Color.rgb(205,218,235), false), margin(0,3,0,0))
+        heroContent.addView(heroText, LinearLayout.LayoutParams(0,-2,1f))
+        heroContent.addView(label("⚙",22f,white,true).apply { setOnClickListener { navigateTo(4) } })
+        hero.addView(heroContent, FrameLayout.LayoutParams(-1, -2, Gravity.CENTER_VERTICAL))
         home.addView(hero, margin(0,0,0,12))
         val libraryCard = referenceCard()
         val libraryHead = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
