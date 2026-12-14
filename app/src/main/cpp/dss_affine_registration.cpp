@@ -169,17 +169,21 @@ Java_org_starforge_android_DssNativeBridge_registerAffine(JNIEnv* e,jobject,jstr
          static_cast<std::uint32_t>(y);
  };
  // Keep several nearby candidates per reference star. A single nearest
- // neighbour is often the wrong star in dense Milky-Way fields.
+ // neighbour is often the wrong star in dense Milky-Way fields. Reuse the
+ // candidate buffer across stars instead of allocating one vector per star.
+ std::vector<std::pair<double,std::size_t>> local;
+ local.reserve(candidatesPerStar * 4);
+ const double coarseRadius2=coarseRadius*coarseRadius;
  for(const auto& aStar:sa){
+  local.clear();
   const int minX=cellCoord(aStar.x-coarseRadius),maxX=cellCoord(aStar.x+coarseRadius);
   const int minY=cellCoord(aStar.y-coarseRadius),maxY=cellCoord(aStar.y+coarseRadius);
-  std::vector<std::pair<double,std::size_t>> local;
   for(int gy=minY;gy<=maxY;++gy)for(int gx=minX;gx<=maxX;++gx){
    const auto found=gridB.find(cellKey(gx,gy));if(found==gridB.end())continue;
    for(const std::size_t index:found->second){
     const double dx=sb[index].x-aStar.x,dy=sb[index].y-aStar.y;
     const double d2=dx*dx+dy*dy;
-    if(d2<=coarseRadius*coarseRadius)local.push_back({d2,index});
+    if(d2<=coarseRadius2)local.push_back({d2,index});
    }
   }
   if(local.empty())continue;
