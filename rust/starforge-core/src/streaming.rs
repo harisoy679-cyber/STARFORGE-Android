@@ -5,6 +5,28 @@ use std::ffi::{CStr, c_char};
 use std::fs::{self, File, OpenOptions};
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering};
+
+static STACK_CANCELLED: AtomicBool = AtomicBool::new(false);
+static STACK_PROGRESS_BITS: AtomicU32 = AtomicU32::new(0.0f32.to_bits());
+static STACK_MEMORY_BUDGET: AtomicUsize = AtomicUsize::new(32 * 1024 * 1024);
+const MAX_STACK_WORKERS: usize = 4;
+
+#[no_mangle]
+pub extern "C" fn sf_cancel_stack_rgb16() {
+    STACK_CANCELLED.store(true, Ordering::Release);
+}
+
+#[no_mangle]
+pub extern "C" fn sf_stack_rgb16_progress() -> f32 {
+    f32::from_bits(STACK_PROGRESS_BITS.load(Ordering::Acquire)).clamp(0.0, 1.0)
+}
+
+#[no_mangle]
+pub extern "C" fn sf_set_stack_rgb16_memory_budget_mb(megabytes: i32) {
+    let mb = megabytes.clamp(8, 1024) as usize;
+    STACK_MEMORY_BUDGET.store(mb * 1024 * 1024, Ordering::Release);
+}
 
 const WORKING_SET_BUDGET: usize = 48 * 1024 * 1024;
 const MAX_TILE_PIXELS: usize = 1_048_576;
@@ -21,6 +43,8 @@ pub enum StreamError {
     WriteOutput,
     StackFailed,
     PublishOutput,
+    Cancelled,
+    MemoryBudget,
 }
 
 struct Ppm16 {
@@ -110,6 +134,8 @@ fn read_tile(meta: &Ppm16, y: usize, x: usize, rows: usize, cols: usize, bytes: 
 
 pub fn stack_ppm16_files(paths: &[PathBuf], output: &Path, method: i32) -> Result<(usize, usize), StreamError> {
     if paths.len() < 2 || !(0..=4).contains(&method) { return Err(StreamError::InvalidInput); }
+    STACK_CANCELLED.store(false, Ordering::Release);
+    STACK_PROGRESS_BITS.store(0.0f32.to_bits(), Ordering::Release);
     if paths.iter().any(|p| p == output) { return Err(StreamError::InvalidInput); }
     let mut metadata = Vec::with_capacity(paths.len());
     for p in paths { metadata.push(inspect(p)?); }
@@ -122,7 +148,11 @@ pub fn stack_ppm16_files(paths: &[PathBuf], output: &Path, method: i32) -> Resul
     // Account for decoded frame tiles, RGB16 output, and shared byte buffers.
     // Rust's per-worker robust-method scratch is bounded by MAX_WORKERS * O(frame_count).
     let bytes_per_pixel = paths.len().checked_mul(6).and_then(|v| v.checked_add(18)).ok_or(StreamError::Overflow)?;
-    let tile_pixels = (WORKING_SET_BUDGET / bytes_per_pixel).clamp(1, MAX_TILE_PIXELS);
+    // Reserve per-worker scratch (samples, work, filtered, deviations) before sizing tiles.
+    let scratch_bytes = paths.len().checked_mul(10 * MAX_STACK_WORKERS).ok_or(StreamError::Overflow)?;
+    let budget = STACK_MEMORY_BUDGET.load(Ordering::Acquire).max(8 * 1024 * 1024);
+    if scratch_bytes >= budget { return Err(StreamError::MemoryBudget); }
+    let tile_pixels = ((budget - scratch_bytes) / bytes_per_pixel).clamp(1, MAX_TILE_PIXELS);
     let tile_width = width.min(tile_pixels);
     let tile_height = (tile_pixels / tile_width).max(1).min(height);
     let capacity = tile_width.checked_mul(tile_height).ok_or(StreamError::Overflow)?;
@@ -140,14 +170,21 @@ pub fn stack_ppm16_files(paths: &[PathBuf], output: &Path, method: i32) -> Resul
         let mut output_samples = vec![0u16; sample_capacity];
         let mut output_bytes = vec![0u8; byte_capacity];
 
+        let tiles_x = width.div_ceil(tile_width);
+        let tiles_y = height.div_ceil(tile_height);
+        let total_tiles = tiles_x.checked_mul(tiles_y).ok_or(StreamError::Overflow)?;
+        let mut completed_tiles = 0usize;
         for y in (0..height).step_by(tile_height) {
+            if STACK_CANCELLED.load(Ordering::Acquire) { return Err(StreamError::Cancelled); }
             let rows = tile_height.min(height - y);
             for x in (0..width).step_by(tile_width) {
+                if STACK_CANCELLED.load(Ordering::Acquire) { return Err(StreamError::Cancelled); }
                 let cols = tile_width.min(width - x);
                 let pixels = rows.checked_mul(cols).ok_or(StreamError::Overflow)?;
                 let samples = pixels.checked_mul(3).ok_or(StreamError::Overflow)?;
                 let byte_count = samples.checked_mul(2).ok_or(StreamError::Overflow)?;
                 for (i, meta) in metadata.iter().enumerate() {
+                    if STACK_CANCELLED.load(Ordering::Acquire) { return Err(StreamError::Cancelled); }
                     read_tile(meta, y, x, rows, cols, &mut frame_bytes[..byte_count])?;
                     let dst = &mut frame_storage[i][..samples];
                     for (j, value) in dst.iter_mut().enumerate() {
@@ -174,11 +211,15 @@ pub fn stack_ppm16_files(paths: &[PathBuf], output: &Path, method: i32) -> Resul
                     let start = row * row_bytes;
                     out.write_all(&output_bytes[start..start + row_bytes]).map_err(|_| StreamError::WriteOutput)?;
                 }
+                completed_tiles += 1;
+                STACK_PROGRESS_BITS.store((completed_tiles as f32 / total_tiles as f32).to_bits(), Ordering::Release);
             }
         }
+        if STACK_CANCELLED.load(Ordering::Acquire) { return Err(StreamError::Cancelled); }
         out.sync_all().map_err(|_| StreamError::WriteOutput)?;
         drop(out);
         fs::rename(&temp, output).map_err(|_| StreamError::PublishOutput)?;
+        STACK_PROGRESS_BITS.store(1.0f32.to_bits(), Ordering::Release);
         Ok((width, height))
     })();
     if result.is_err() { let _ = fs::remove_file(&temp); }
@@ -212,6 +253,8 @@ pub unsafe extern "C" fn sf_stack_rgb16_ppm_files(
         Err(StreamError::CreateOutput | StreamError::WriteOutput) => 3,
         Err(StreamError::StackFailed) => 4,
         Err(StreamError::PublishOutput) => 5,
+        Err(StreamError::Cancelled) => 6,
+        Err(StreamError::MemoryBudget) => 7,
     }
 }
 
