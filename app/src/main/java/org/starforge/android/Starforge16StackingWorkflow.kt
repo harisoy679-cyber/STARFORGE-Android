@@ -201,7 +201,6 @@ object Starforge16StackingWorkflow {
                 checkCancelled()
                 onProgress("Membaca " + label + " " + (index + 1) + "/" + items.size)
                 val decodeStartedNs = System.nanoTime()
-                val wasRawCached = Raw16DemosaicManager.cachedPpm(context, uri) != null
                 val converted = convert(context, uri, activeConvertedFiles)
                 if (converted.isFailure) {
                     failureMessage = "Gagal membaca " + label + " " + (index + 1) + ": " +
@@ -215,6 +214,9 @@ object Starforge16StackingWorkflow {
                     return null
                 }
                 val canonical = file.canonicalFile
+                // The returned cache filename is authoritative; avoid a second
+                // SAF metadata query merely to label cache hits in the progress UI.
+                val wasRawCached = file.name.startsWith("starforge_raw16_cache_")
                 val decodeElapsedMs = (System.nanoTime() - decodeStartedNs) / 1_000_000L
                 onProgress("Frame " + label + " " + (index + 1) + "/" + items.size +
                     " selesai dalam " + decodeElapsedMs + " ms" +
