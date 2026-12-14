@@ -11,6 +11,10 @@
 #include <cstdint>
 #include <cstdio>
 #include <fstream>
+#include <cstring>
+#include <fcntl.h>
+#include <sys/mman.h>
+#include <unistd.h>
 #include <limits>
 #include <map>
 #include <mutex>
@@ -25,6 +29,60 @@ struct Ppm16Stream {
     unsigned int width = 0;
     unsigned int height = 0;
     std::streampos dataOffset = 0;
+};
+
+struct MappedPpm16 {
+    void* address = MAP_FAILED;
+    std::size_t length = 0;
+
+    MappedPpm16() = default;
+    MappedPpm16(const MappedPpm16&) = delete;
+    MappedPpm16& operator=(const MappedPpm16&) = delete;
+    MappedPpm16(MappedPpm16&& other) noexcept
+        : address(other.address), length(other.length) {
+        other.address = MAP_FAILED;
+        other.length = 0;
+    }
+    MappedPpm16& operator=(MappedPpm16&& other) noexcept {
+        if (this != &other) {
+            close();
+            address = other.address;
+            length = other.length;
+            other.address = MAP_FAILED;
+            other.length = 0;
+        }
+        return *this;
+    }
+    ~MappedPpm16() { close(); }
+
+    void close() noexcept {
+        if (address != MAP_FAILED) munmap(address, length);
+        address = MAP_FAILED;
+        length = 0;
+    }
+
+    bool openReadOnly(const std::string& path, std::size_t minimumBytes) {
+        const int fd = ::open(path.c_str(), O_RDONLY | O_CLOEXEC);
+        if (fd < 0) return false;
+        struct stat st {};
+        const bool valid = fstat(fd, &st) == 0 && st.st_size > 0 &&
+            static_cast<std::uint64_t>(st.st_size) >= minimumBytes;
+        if (valid) {
+            length = static_cast<std::size_t>(st.st_size);
+            address = mmap(nullptr, length, PROT_READ, MAP_PRIVATE, fd, 0);
+        }
+        ::close(fd);
+        if (!valid || address == MAP_FAILED) {
+            address = MAP_FAILED;
+            length = 0;
+            return false;
+        }
+        return true;
+    }
+
+    const unsigned char* bytes() const noexcept {
+        return static_cast<const unsigned char*>(address);
+    }
 };
 
 static bool readToken16(
@@ -361,6 +419,31 @@ Java_org_starforge_android_NativeBridge_stackRgbPpm16Files(
         const std::size_t tileCapacity = tileWidth * tileHeight;
         const std::size_t tileSamplesCapacity = tileCapacity * 3U;
         const std::size_t tileBytesCapacity = tileSamplesCapacity * 2U;
+        // Map each LIGHT file once for robust integration. This avoids reopening
+        // every frame for every tiny row tile (which becomes millions of opens at
+        // 2,000 full-resolution frames). mmap keeps file descriptors closed and
+        // pages demand-loaded; if the device cannot map the complete set, fall back
+        // to the bounded streaming reader below.
+        std::vector<MappedPpm16> mappedFrames;
+        mappedFrames.reserve(frameTotal);
+        bool useMappedFrames = true;
+        const std::size_t dataOffset = static_cast<std::size_t>(
+            static_cast<std::streamoff>(images[0].dataOffset));
+        if (height > 0 && rowBytes >
+                (std::numeric_limits<std::size_t>::max() - dataOffset) / height) {
+            return makeResult16(env, "ERROR|Image file size estimate overflow");
+        }
+        const std::size_t minimumFileBytes = dataOffset + rowBytes * height;
+        for (std::size_t i = 0; i < frameTotal; ++i) {
+            MappedPpm16 mapped;
+            if (!mapped.openReadOnly(inputFiles[i], minimumFileBytes)) {
+                useMappedFrames = false;
+                break;
+            }
+            mappedFrames.push_back(std::move(mapped));
+        }
+        if (!useMappedFrames) mappedFrames.clear();
+
         // One encoded input buffer is reused for every frame, rather than
         // allocating an additional full tile for each input frame.
         std::vector<unsigned char> frameBytes(tileBytesCapacity);
@@ -384,23 +467,34 @@ Java_org_starforge_android_NativeBridge_stackRgbPpm16Files(
                 const std::size_t tileBytes=samplesCount*2U;
                 for(std::size_t frame=0;frame<frameTotal;++frame) {
                     auto& bytes=frameBytes; auto& samples=bandBuffers[frame];
-                    std::ifstream input(inputFiles[frame],std::ios::binary);
-                    if(!input.is_open()){output.close();std::remove(outputFile.c_str());return makeResult16(env,"ERROR|Cannot reopen frame "+std::to_string(frame+1));}
                     bool ok=true;
                     const std::size_t rowTileBytes=cols*6U;
-                    if (x == 0 && cols == width) {
-                        // Full-width bands are contiguous on disk. Read them in
-                        // one operation instead of seeking once for every row.
-                        const std::size_t offset=y*rowBytes;
-                        input.seekg(images[frame].dataOffset+static_cast<std::streamoff>(offset));
-                        ok=input.read(reinterpret_cast<char*>(bytes.data()),
-                                      static_cast<std::streamsize>(tileBytes)).good();
+                    if (useMappedFrames) {
+                        const unsigned char* source = mappedFrames[frame].bytes();
+                        if (x == 0 && cols == width) {
+                            const std::size_t offset=dataOffset+y*rowBytes;
+                            std::memcpy(bytes.data(),source+offset,tileBytes);
+                        } else {
+                            for(std::size_t row=0;row<rows;++row) {
+                                const std::size_t offset=dataOffset+(y+row)*rowBytes+x*6U;
+                                std::memcpy(bytes.data()+row*rowTileBytes,source+offset,rowTileBytes);
+                            }
+                        }
                     } else {
-                        for(std::size_t row=0;row<rows;++row) {
-                            const std::size_t offset=(y+row)*rowBytes+x*6U;
+                        std::ifstream input(inputFiles[frame],std::ios::binary);
+                        if(!input.is_open()){output.close();std::remove(outputFile.c_str());return makeResult16(env,"ERROR|Cannot reopen frame "+std::to_string(frame+1));}
+                        if (x == 0 && cols == width) {
+                            const std::size_t offset=y*rowBytes;
                             input.seekg(images[frame].dataOffset+static_cast<std::streamoff>(offset));
-                            if(!input.read(reinterpret_cast<char*>(bytes.data()+row*rowTileBytes),
-                                           static_cast<std::streamsize>(rowTileBytes))){ok=false;break;}
+                            ok=input.read(reinterpret_cast<char*>(bytes.data()),
+                                          static_cast<std::streamsize>(tileBytes)).good();
+                        } else {
+                            for(std::size_t row=0;row<rows;++row) {
+                                const std::size_t offset=(y+row)*rowBytes+x*6U;
+                                input.seekg(images[frame].dataOffset+static_cast<std::streamoff>(offset));
+                                if(!input.read(reinterpret_cast<char*>(bytes.data()+row*rowTileBytes),
+                                               static_cast<std::streamsize>(rowTileBytes))){ok=false;break;}
+                            }
                         }
                     }
                     if(!ok){output.close();std::remove(outputFile.c_str());return makeResult16(env,"ERROR|Incomplete PPM16 data in frame "+std::to_string(frame+1));}
