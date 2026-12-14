@@ -475,8 +475,14 @@ mod flat_histogram_accumulation_tests {
     fn rejects_wrong_row_and_histogram_lengths() {
         let flat = [1u16, 2, 3];
         let mut short = [0u64; 8];
-        let mut full = vec![0u64; 65_536];
-        assert!(accumulate_flat_histograms16(&flat, Some(&[1, 2]), &mut [&mut full, &mut full.clone(), &mut full.clone()]).is_err());
-        assert!(accumulate_flat_histograms16(&flat, None, &mut [&mut short, &mut full, &mut full.clone()]).is_err());
+        let mut red = vec![0u64; 65_536];
+        let mut green = vec![0u64; 65_536];
+        let mut blue = vec![0u64; 65_536];
+        assert!(accumulate_flat_histograms16(
+            &flat, Some(&[1, 2]), &mut [&mut red, &mut green, &mut blue]
+        ).is_err());
+        assert!(accumulate_flat_histograms16(
+            &flat, None, &mut [&mut short, &mut green, &mut blue]
+        ).is_err());
     }
 }
