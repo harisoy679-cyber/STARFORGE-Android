@@ -2,6 +2,7 @@
 //! image data is processed in bounded horizontal tiles.
 use crate::stacking::stack_rgb16;
 use std::ffi::{CStr, c_char};
+use std::collections::{HashMap, VecDeque};
 use std::fs::{self, File, OpenOptions};
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
@@ -11,6 +12,52 @@ static STACK_CANCELLED: AtomicBool = AtomicBool::new(false);
 static STACK_PROGRESS_BITS: AtomicU32 = AtomicU32::new(0.0f32.to_bits());
 static STACK_MEMORY_BUDGET: AtomicUsize = AtomicUsize::new(32 * 1024 * 1024);
 const MAX_STACK_WORKERS: usize = 4;
+
+// Keep as many descriptors open as the process safely allows, but reserve
+// headroom for Android framework files, SAF providers and other native libraries.
+#[repr(C)]
+struct FileLimit { current: usize, maximum: usize }
+unsafe extern "C" { fn getrlimit(resource: i32, limit: *mut FileLimit) -> i32; }
+
+fn descriptor_budget(frame_count: usize) -> usize {
+    let mut limit = FileLimit { current: 0, maximum: 0 };
+    // RLIMIT_NOFILE is 7 on Android Bionic and Linux.
+    let available = if unsafe { getrlimit(7, &mut limit) } == 0 {
+        limit.current.saturating_sub(96).clamp(16, 4096)
+    } else {
+        256
+    };
+    available.min(frame_count.max(1))
+}
+
+struct InputFilePool<'a> {
+    paths: &'a [PathBuf],
+    capacity: usize,
+    open: HashMap<usize, File>,
+    lru: VecDeque<usize>,
+}
+
+impl<'a> InputFilePool<'a> {
+    fn new(paths: &'a [PathBuf]) -> Self {
+        Self { paths, capacity: descriptor_budget(paths.len()), open: HashMap::new(), lru: VecDeque::new() }
+    }
+
+    fn with_file<T>(&mut self, index: usize, read: impl FnOnce(&mut File) -> Result<T, StreamError>) -> Result<T, StreamError> {
+        if !self.open.contains_key(&index) {
+            while self.open.len() >= self.capacity {
+                if let Some(oldest) = self.lru.pop_front() { self.open.remove(&oldest); }
+                else { break; }
+            }
+            let path = self.paths.get(index).ok_or(StreamError::InvalidInput)?;
+            let file = File::open(path).map_err(|_| StreamError::OpenInput)?;
+            self.open.insert(index, file);
+        }
+        if let Some(position) = self.lru.iter().position(|&v| v == index) { self.lru.remove(position); }
+        self.lru.push_back(index);
+        let file = self.open.get_mut(&index).ok_or(StreamError::OpenInput)?;
+        read(file)
+    }
+}
 
 #[no_mangle]
 pub extern "C" fn sf_cancel_stack_rgb16() {
@@ -119,8 +166,7 @@ fn inspect(path: &Path) -> Result<Ppm16, StreamError> {
     Ok(Ppm16 { path: path.to_path_buf(), width: w, height: h, data_offset: offset })
 }
 
-fn read_tile(meta: &Ppm16, y: usize, x: usize, rows: usize, cols: usize, bytes: &mut [u8]) -> Result<(), StreamError> {
-    let mut f = File::open(&meta.path).map_err(|_| StreamError::OpenInput)?;
+fn read_tile(f: &mut File, meta: &Ppm16, y: usize, x: usize, rows: usize, cols: usize, bytes: &mut [u8]) -> Result<(), StreamError> {
     let row_bytes = meta.width.checked_mul(6).ok_or(StreamError::Overflow)?;
     let tile_row_bytes = cols.checked_mul(6).ok_or(StreamError::Overflow)?;
     for row in 0..rows {
@@ -184,6 +230,7 @@ pub fn stack_ppm16_files(paths: &[PathBuf], output: &Path, method: i32) -> Resul
             .open(&temp).map_err(|_| StreamError::CreateOutput)?;
         write!(out, "P6\n{} {}\n65535\n", width, height).map_err(|_| StreamError::WriteOutput)?;
         let pixel_offset = out.stream_position().map_err(|_| StreamError::WriteOutput)?;
+        let mut input_pool = InputFilePool::new(paths);
         let mut frame_bytes = vec![0u8; byte_capacity];
         let mut frame_storage: Vec<Vec<u16>> = (0..paths.len()).map(|_| vec![0u16; sample_capacity]).collect();
         let mut output_samples = vec![0u16; sample_capacity];
@@ -204,7 +251,7 @@ pub fn stack_ppm16_files(paths: &[PathBuf], output: &Path, method: i32) -> Resul
                 let byte_count = samples.checked_mul(2).ok_or(StreamError::Overflow)?;
                 for (i, meta) in metadata.iter().enumerate() {
                     if STACK_CANCELLED.load(Ordering::Acquire) { return Err(StreamError::Cancelled); }
-                    read_tile(meta, y, x, rows, cols, &mut frame_bytes[..byte_count])?;
+                    input_pool.with_file(i, |file| read_tile(file, meta, y, x, rows, cols, &mut frame_bytes[..byte_count]))?;
                     let dst = &mut frame_storage[i][..samples];
                     for (j, value) in dst.iter_mut().enumerate() {
                         let k = j * 2;
