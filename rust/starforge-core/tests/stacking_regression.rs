@@ -53,3 +53,19 @@ fn stress_2000_frames_all_five_methods() {
         }
     }
 }
+
+#[test]
+fn faint_registered_stars_survive_small_and_quantized_stacks() {
+    let three = vec![vec![100,100,100], vec![100,100,100], vec![112,112,112]];
+    for method in [2,4] {
+        assert_eq!(run(&three,1,method).unwrap(), [104,104,104]);
+    }
+    let five = vec![
+        vec![100,100,100], vec![100,100,100], vec![108,108,108],
+        vec![112,112,112], vec![100,100,100]
+    ];
+    for method in [2,4] {
+        let result=run(&five,1,method).unwrap();
+        assert!((101..=104).contains(&result[0]), "faint signal lost: {:?}", result);
+    }
+}
