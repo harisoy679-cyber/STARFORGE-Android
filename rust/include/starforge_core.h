@@ -3,10 +3,10 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
-int32_t sf_denoise_chroma_row16(const uint8_t* prev, const uint8_t* current, const uint8_t* next, size_t width, double strength, uint8_t* output);
 #ifdef __cplusplus
 extern "C" {
 #endif
+int32_t sf_denoise_chroma_row16(const uint8_t* prev, const uint8_t* current, const uint8_t* next, size_t width, double strength, uint8_t* output);
 // 0 Average, 1 Median, 2 MAD Sigma, 3 Kappa-Sigma, 4 Median Kappa-Sigma.
 // masks may be NULL; otherwise one byte per RGB pixel per frame.
 bool sf_stack_rgb16(const uint16_t* const* frames, const uint8_t* const* masks,
