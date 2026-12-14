@@ -5,7 +5,7 @@ use std::ffi::{CStr, c_char};
 use std::fs::{self, File, OpenOptions};
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering};
 
 static STACK_CANCELLED: AtomicBool = AtomicBool::new(false);
 static STACK_PROGRESS_BITS: AtomicU32 = AtomicU32::new(0.0f32.to_bits());
@@ -28,7 +28,7 @@ pub extern "C" fn sf_set_stack_rgb16_memory_budget_mb(megabytes: i32) {
     STACK_MEMORY_BUDGET.store(mb * 1024 * 1024, Ordering::Release);
 }
 
-const WORKING_SET_BUDGET: usize = 48 * 1024 * 1024;
+static TEMP_SEQUENCE: AtomicU64 = AtomicU64::new(0);
 const MAX_TILE_PIXELS: usize = 1_048_576;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -111,7 +111,11 @@ fn inspect(path: &Path) -> Result<Ppm16, StreamError> {
         }
     }
     let offset = f.stream_position().map_err(|_| StreamError::InvalidHeader)?;
-    w.checked_mul(h).and_then(|p| p.checked_mul(6)).ok_or(StreamError::Overflow)?;
+    let data_len = w.checked_mul(h).and_then(|p| p.checked_mul(6)).ok_or(StreamError::Overflow)?;
+    let required_len = offset.checked_add(u64::try_from(data_len).map_err(|_| StreamError::Overflow)?)
+        .ok_or(StreamError::Overflow)?;
+    let actual_len = f.metadata().map_err(|_| StreamError::OpenInput)?.len();
+    if actual_len < required_len { return Err(StreamError::ReadInput); }
     Ok(Ppm16 { path: path.to_path_buf(), width: w, height: h, data_offset: offset })
 }
 
@@ -136,7 +140,16 @@ pub fn stack_ppm16_files(paths: &[PathBuf], output: &Path, method: i32) -> Resul
     if paths.len() < 2 || !(0..=4).contains(&method) { return Err(StreamError::InvalidInput); }
     STACK_CANCELLED.store(false, Ordering::Release);
     STACK_PROGRESS_BITS.store(0.0f32.to_bits(), Ordering::Release);
-    if paths.iter().any(|p| p == output) { return Err(StreamError::InvalidInput); }
+    // Reject aliases/symlinks that would make the output overwrite an input frame.
+    let normalized_output = if output.exists() {
+        fs::canonicalize(output).ok()
+    } else {
+        output.parent().and_then(|p| fs::canonicalize(p).ok())
+            .and_then(|p| output.file_name().map(|n| p.join(n)))
+    };
+    if paths.iter().any(|p| {
+        p == output || (normalized_output.is_some() && fs::canonicalize(p).ok() == normalized_output)
+    }) { return Err(StreamError::InvalidInput); }
     let mut metadata = Vec::with_capacity(paths.len());
     for p in paths { metadata.push(inspect(p)?); }
     let width = metadata[0].width;
@@ -159,9 +172,15 @@ pub fn stack_ppm16_files(paths: &[PathBuf], output: &Path, method: i32) -> Resul
     let sample_capacity = capacity.checked_mul(3).ok_or(StreamError::Overflow)?;
     let byte_capacity = sample_capacity.checked_mul(2).ok_or(StreamError::Overflow)?;
 
-    let temp = PathBuf::from(format!("{}.part", output.to_string_lossy()));
+    let temp_name = output.file_name().and_then(|n| n.to_str()).unwrap_or("stack-output");
+    let temp = output.with_file_name(format!(
+        ".{}.part-{}-{}",
+        temp_name,
+        std::process::id(),
+        TEMP_SEQUENCE.fetch_add(1, Ordering::Relaxed)
+    ));
     let result = (|| {
-        let mut out = OpenOptions::new().create(true).truncate(true).write(true).read(true)
+        let mut out = OpenOptions::new().create_new(true).write(true).read(true)
             .open(&temp).map_err(|_| StreamError::CreateOutput)?;
         write!(out, "P6\n{} {}\n65535\n", width, height).map_err(|_| StreamError::WriteOutput)?;
         let pixel_offset = out.stream_position().map_err(|_| StreamError::WriteOutput)?;
