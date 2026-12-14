@@ -169,15 +169,24 @@ fn inspect(path: &Path) -> Result<Ppm16, StreamError> {
 fn read_tile(f: &mut File, meta: &Ppm16, y: usize, x: usize, rows: usize, cols: usize, bytes: &mut [u8]) -> Result<(), StreamError> {
     let row_bytes = meta.width.checked_mul(6).ok_or(StreamError::Overflow)?;
     let tile_row_bytes = cols.checked_mul(6).ok_or(StreamError::Overflow)?;
-    for row in 0..rows {
-        let row_offset = (y + row).checked_mul(row_bytes).ok_or(StreamError::Overflow)?;
-        let x_offset = x.checked_mul(6).ok_or(StreamError::Overflow)?;
-        let byte_offset = row_offset.checked_add(x_offset).ok_or(StreamError::Overflow)?;
+    if x == 0 && cols == meta.width {
+        let byte_offset = y.checked_mul(row_bytes).ok_or(StreamError::Overflow)?;
         let offset = meta.data_offset.checked_add(u64::try_from(byte_offset).map_err(|_| StreamError::Overflow)?)
             .ok_or(StreamError::Overflow)?;
+        let length = rows.checked_mul(row_bytes).ok_or(StreamError::Overflow)?;
         f.seek(SeekFrom::Start(offset)).map_err(|_| StreamError::ReadInput)?;
-        let start = row.checked_mul(tile_row_bytes).ok_or(StreamError::Overflow)?;
-        f.read_exact(&mut bytes[start..start + tile_row_bytes]).map_err(|_| StreamError::ReadInput)?;
+        f.read_exact(&mut bytes[..length]).map_err(|_| StreamError::ReadInput)?;
+    } else {
+        for row in 0..rows {
+            let row_offset = (y + row).checked_mul(row_bytes).ok_or(StreamError::Overflow)?;
+            let x_offset = x.checked_mul(6).ok_or(StreamError::Overflow)?;
+            let byte_offset = row_offset.checked_add(x_offset).ok_or(StreamError::Overflow)?;
+            let offset = meta.data_offset.checked_add(u64::try_from(byte_offset).map_err(|_| StreamError::Overflow)?)
+                .ok_or(StreamError::Overflow)?;
+            f.seek(SeekFrom::Start(offset)).map_err(|_| StreamError::ReadInput)?;
+            let start = row.checked_mul(tile_row_bytes).ok_or(StreamError::Overflow)?;
+            f.read_exact(&mut bytes[start..start + tile_row_bytes]).map_err(|_| StreamError::ReadInput)?;
+        }
     }
     Ok(())
 }
