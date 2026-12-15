@@ -15,6 +15,7 @@ import android.widget.ArrayAdapter
 import android.widget.Button
 import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.ProgressBar
 import android.widget.ScrollView
 import android.widget.SeekBar
 import android.widget.Spinner
@@ -38,11 +39,20 @@ class MainActivity : Activity() {
     private val frameLists = mutableMapOf<FrameType, LinearLayout>()
     private val frameListScrolls = mutableMapOf<FrameType, ScrollView>()
     private val frameCounts = mutableMapOf<FrameType, TextView>()
+    private val homeFrameCounts = mutableMapOf<FrameType, TextView>()
+    private lateinit var homeProcessingStatus: TextView
+    private lateinit var homeProcessingSpinner: ProgressBar
+    private lateinit var homeProcessingLog: TextView
 
     private lateinit var totalCount: TextView
     private lateinit var engineStatus: TextView
     private lateinit var inspectionStatus: TextView
     private lateinit var inspectionResults: LinearLayout
+    private lateinit var processingProgressBar: ProgressBar
+    private lateinit var processingPercent: TextView
+    private lateinit var processingLogText: TextView
+    private val processingLogEntries = mutableListOf<String>()
+    private var lastProcessingStage = ""
     private lateinit var processButton: Button
     private lateinit var process16Button: Button
     private lateinit var stackingMethodSpinner: Spinner
@@ -171,6 +181,7 @@ class MainActivity : Activity() {
         }
         val pageViews = mutableListOf<ScrollView>()
         var navBar: LinearLayout? = null
+        val navTargets = listOf(0, 1, 2, 4)
         fun navigateTo(index: Int) {
             val safeIndex = index.coerceIn(0, pageViews.lastIndex)
             showPage(safeIndex, pageViews)
@@ -179,8 +190,9 @@ class MainActivity : Activity() {
             navBar?.let { bar ->
                 for (i in 0 until bar.childCount) {
                     val item = bar.getChildAt(i) as? TextView ?: continue
-                    item.setTextColor(if (i == safeIndex) white else muted)
-                    item.background = rounded(if (i == safeIndex) Color.rgb(48, 51, 61) else Color.TRANSPARENT, 9)
+                    val selected = navTargets.getOrNull(i) == safeIndex
+                    item.setTextColor(if (selected) white else muted)
+                    item.background = rounded(if (selected) Color.rgb(48, 51, 61) else Color.TRANSPARENT, 9)
                 }
             }
         }
@@ -223,118 +235,104 @@ class MainActivity : Activity() {
             return body
         }
 
-        // 0 — HOME: editorial dashboard inspired by the approved Minimal Dark concept.
+        // 0 — HOME: compact operational dashboard.
         val home = page()
         val hero = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(18), dp(18), dp(18), dp(18))
+            setPadding(dp(16), dp(16), dp(16), dp(16))
             background = GradientDrawable(
                 GradientDrawable.Orientation.TL_BR,
-                intArrayOf(Color.rgb(37, 39, 51), Color.rgb(23, 25, 33), Color.rgb(20, 23, 30))
-            ).apply { cornerRadius = dp(18).toFloat() }
+                intArrayOf(Color.rgb(34, 43, 61), Color.rgb(17, 23, 34), Color.rgb(13, 17, 25))
+            ).apply { cornerRadius = dp(16).toFloat() }
         }
-        val heroTop = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-        }
-        heroTop.addView(label("DEEP-SKY WORKSPACE", 10f, accent, true), LinearLayout.LayoutParams(0, -2, 1f))
-        heroTop.addView(label("● READY", 10f, Color.rgb(151, 190, 165), true).apply {
-            setPadding(dp(9), dp(5), dp(9), dp(5))
-            background = rounded(Color.rgb(39, 53, 48), 20)
-        })
-        hero.addView(heroTop)
-        hero.addView(label("STARFORGE", 27f, white, true), margin(0, 13, 0, 2))
-        hero.addView(label("Turn your light frames into a detailed integration.", 13f, muted, false), margin(0, 0, 0, 15))
-        val heroStats = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        fun stat(value: String, caption: String): LinearLayout {
-            return LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL
-                setPadding(dp(11), dp(9), dp(11), dp(9))
-                background = rounded(Color.rgb(31, 34, 43), 11)
-                addView(label(value, 18f, white, true))
-                addView(label(caption, 9f, muted, false), margin(0, 2, 0, 0))
-            }
-        }
-        heroStats.addView(stat("16-bit", "PROCESSING"), LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = dp(7) })
-        heroStats.addView(stat("RAW", "DNG SUPPORT"), LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = dp(7) })
-        heroStats.addView(stat("4", "FRAME TYPES"), LinearLayout.LayoutParams(0, -2, 1f))
-        hero.addView(heroStats)
-        home.addView(hero, margin(0, 2, 0, 18))
+        hero.addView(label("DEEP-SKY IMAGE INTEGRATION", 9f, accent, true))
+        hero.addView(label("STARFORGE", 26f, white, true), margin(0, 5, 0, 1))
+        hero.addView(label("Precision stacking workspace", 11f, muted, false))
+        home.addView(hero, margin(0, 0, 0, 12))
 
-        home.addView(sectionTitle("YOUR SESSION"))
-        val session = card()
-        val sessionHeader = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-        }
-        val sessionInfo = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        sessionInfo.addView(label("Imported frames", 11f, muted, false))
-        totalCount = label("0 images loaded", 23f, white, true)
-        sessionInfo.addView(totalCount, margin(0, 3, 0, 0))
-        sessionHeader.addView(sessionInfo, LinearLayout.LayoutParams(0, -2, 1f))
-        sessionHeader.addView(label("LIBRARY  ›", 10f, accent, true).apply {
-            setPadding(dp(10), dp(8), dp(10), dp(8))
-            background = rounded(Color.rgb(39, 42, 52), 9)
-            setOnClickListener { navigateTo(1) }
-        })
-        session.addView(sessionHeader)
-        session.addView(label("Light · Dark · Flat · Bias", 10f, muted, false), margin(0, 8, 0, 0))
-        home.addView(session, margin(0, 0, 0, 18))
-
-        home.addView(sectionTitle("WORKSPACE"))
-        fun destinationCard(icon: String, title: String, subtitle: String, pageIndex: Int): LinearLayout {
-            val tile = LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-                setPadding(dp(14), dp(13), dp(13), dp(13))
-                background = rounded(Color.rgb(26, 29, 37), 14)
-                isClickable = true
-                isFocusable = true
-                setOnClickListener { navigateTo(pageIndex) }
-            }
-            val glyph = label(icon, 20f, accent, true).apply {
-                gravity = Gravity.CENTER
-                background = rounded(Color.rgb(43, 44, 57), 11)
-            }
-            tile.addView(glyph, LinearLayout.LayoutParams(dp(43), dp(43)))
-            val copy = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-            copy.addView(label(title, 14f, white, true))
-            copy.addView(label(subtitle, 10f, muted, false), margin(0, 3, 0, 0))
-            tile.addView(copy, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(12) })
-            tile.addView(label("›", 24f, accent, false))
-            return tile
-        }
-        val featureRow1 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        val featureRow2 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        fun featureTile(icon: String, title: String, subtitle: String, index: Int, tint: Int): LinearLayout {
-            val tile = LinearLayout(this).apply {
+        home.addView(sectionTitle("FRAME LIBRARY"))
+        val counters = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        FrameType.values().forEach { type ->
+            val counter = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
                 gravity = Gravity.CENTER
-                setPadding(dp(10), dp(13), dp(10), dp(13))
-                background = rounded(tint, 15)
-                isClickable = true
-                isFocusable = true
-                setOnClickListener { navigateTo(index) }
+                setPadding(dp(4), dp(10), dp(4), dp(10))
+                background = rounded(Color.rgb(27, 31, 40), 11)
             }
-            tile.addView(label(icon, 25f, Color.rgb(151, 157, 255), true))
-            tile.addView(label(title, 13f, white, true), margin(0, 5, 0, 0))
-            tile.addView(label(subtitle, 9f, muted, false), margin(0, 3, 0, 0))
-            return tile
+            counter.addView(label("0", 19f, white, true).also { homeFrameCounts[type] = it })
+            counter.addView(label(type.title, 9f, muted, true), margin(0, 2, 0, 0))
+            counter.setOnClickListener { navigateTo(1) }
+            counters.addView(counter, LinearLayout.LayoutParams(0, dp(62), 1f).apply {
+                if (type != FrameType.BIAS) marginEnd = dp(6)
+            })
         }
-        featureRow1.addView(featureTile("▤", "Stacking", "Combine your photos", 2, Color.rgb(23, 39, 65)), LinearLayout.LayoutParams(0, dp(112), 1f).apply { marginEnd = dp(7) })
-        featureRow1.addView(featureTile("✦", "Processing", "Enhance your image", 5, Color.rgb(43, 29, 67)), LinearLayout.LayoutParams(0, dp(112), 1f).apply { marginStart = dp(7) })
-        featureRow2.addView(featureTile("◉", "Live Stack", "Progressive integration", 3, Color.rgb(23, 54, 48)), LinearLayout.LayoutParams(0, dp(112), 1f).apply { marginEnd = dp(7) })
-        featureRow2.addView(featureTile("⚙", "Settings", "Configure workspace", 4, Color.rgb(59, 39, 29)), LinearLayout.LayoutParams(0, dp(112), 1f).apply { marginStart = dp(7) })
-        home.addView(featureRow1, margin(0, 0, 0, 10))
-        home.addView(featureRow2, margin(0, 0, 0, 18))
-        home.addView(destinationCard("▦", "Frame Library", "Organize light and calibration frames", 1), margin(0, 0, 0, 9))
+        home.addView(counters, margin(0, 0, 0, 12))
 
-        home.addView(sectionTitle("ENGINE OVERVIEW"))
-        val statusCard = card()
-        engineStatus = label("Checking native core…", 13f, white, true)
-        statusCard.addView(engineStatus)
-        statusCard.addView(label("RAW conversion  ·  Calibration  ·  Star registration  ·  16-bit integration", 10f, muted, false), margin(0, 6, 0, 0))
-        home.addView(statusCard)
+        val stackNow = actionButton("＋  STACK IMAGES", Color.rgb(111, 132, 190)).apply {
+            textSize = 15f
+            setTextColor(Color.rgb(10, 14, 22))
+            minHeight = dp(54)
+            setOnClickListener {
+                if (frames[FrameType.LIGHT].orEmpty().size < 2) {
+                    Toast.makeText(this@MainActivity, "Tambahkan minimal 2 LIGHT frame di Frame Library.", Toast.LENGTH_LONG).show()
+                    navigateTo(1)
+                } else {
+                    navigateTo(2)
+                    start16BitStacking()
+                }
+            }
+        }
+        home.addView(stackNow, margin(0, 0, 0, 14))
+
+        home.addView(sectionTitle("STACKING SETTINGS"))
+        val settingsStrip = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        listOf(
+            Triple("METHOD", "Kappa-Sigma", 2),
+            Triple("FORMAT", "16-bit", 2),
+            Triple("CALIBRATION", "Optional", 1)
+        ).forEach { item ->
+            val tile = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(8), dp(9), dp(6), dp(9))
+                background = rounded(Color.rgb(27, 31, 40), 10)
+                setOnClickListener { navigateTo(item.third) }
+            }
+            tile.addView(label(item.first, 8f, accent, true))
+            tile.addView(label(item.second, 10f, white, true), margin(0, 4, 0, 0))
+            settingsStrip.addView(tile, LinearLayout.LayoutParams(0, dp(58), 1f).apply {
+                if (item != null && settingsStrip.childCount < 2) marginEnd = dp(6)
+            })
+        }
+        home.addView(settingsStrip, margin(0, 0, 0, 12))
+
+        home.addView(sectionTitle("PROCESSING STATUS"))
+        val homeStatusCard = card()
+        val statusRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        homeProcessingSpinner = ProgressBar(this).apply {
+            isIndeterminate = true
+            visibility = android.view.View.GONE
+        }
+        statusRow.addView(homeProcessingSpinner, LinearLayout.LayoutParams(dp(26), dp(26)).apply { marginEnd = dp(10) })
+        homeProcessingStatus = label("Ready · waiting for LIGHT frames", 11f, white, true)
+        statusRow.addView(homeProcessingStatus, LinearLayout.LayoutParams(0, -2, 1f))
+        homeStatusCard.addView(statusRow)
+        homeProcessingLog = label("Belum ada aktivitas.", 9f, muted, false).apply {
+            typeface = Typeface.MONOSPACE
+            setPadding(dp(9), dp(8), dp(9), dp(8))
+            background = rounded(Color.rgb(15, 18, 24), 8)
+        }
+        homeStatusCard.addView(homeProcessingLog, margin(0, 9, 0, 0))
+        homeStatusCard.addView(actionButton("OPEN PROCESSING LOG", Color.rgb(43, 47, 58)).apply {
+            setOnClickListener { navigateTo(2) }
+        }, margin(0, 8, 0, 0))
+        home.addView(homeStatusCard, margin(0, 0, 0, 12))
+
+        home.addView(sectionTitle("NATIVE ENGINE"))
+        val engineCard = card()
+        engineStatus = label("Checking native core…", 11f, white, true)
+        engineCard.addView(engineStatus)
+        engineCard.addView(label("RAW decode · Star registration · Calibration · 16-bit integration", 9f, muted, false), margin(0, 5, 0, 0))
+        home.addView(engineCard)
 
         // 1 — FRAME LIBRARY
         val framePage = page()
@@ -415,6 +413,16 @@ class MainActivity : Activity() {
                 gravity = Gravity.CENTER_VERTICAL
                 setPadding(dp(8), dp(8), dp(8), dp(8))
                 background = rounded(if (active) Color.rgb(43, 45, 57) else Color.rgb(30, 32, 40), 10)
+                isClickable = true
+                isFocusable = true
+                setOnClickListener {
+                    val message = if (item.third == StackModeDiagramView.Mode.INTERSECTION) {
+                        "Intersection Mode aktif dan dipakai engine 16-bit."
+                    } else {
+                        item.first + " belum tersedia di engine. Pilihan ini tidak akan diterapkan diam-diam; Intersection Mode tetap aktif."
+                    }
+                    Toast.makeText(this@MainActivity, message, Toast.LENGTH_LONG).show()
+                }
             }
             modeRow.addView(StackModeDiagramView(this, item.third), LinearLayout.LayoutParams(dp(112), dp(76)))
             val modeText = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
@@ -429,19 +437,52 @@ class MainActivity : Activity() {
         profile.addView(label("DARK  ·  FLAT  ·  BIAS\nOptional; add matching frames in Frame Library.", 11f, muted, false))
         processPage.addView(profile, margin(0, 0, 0, 12))
 
-        val engineCard = card()
-        engineCard.addView(label("NATIVE 16-BIT ENGINE", 10f, accent, true))
-        engineCard.addView(label("Star registration, calibration and pixel integration", 12f, white, true), margin(0, 5, 0, 0))
+        val stackingEngineCard = card()
+        stackingEngineCard.addView(label("NATIVE 16-BIT ENGINE", 10f, accent, true))
+        stackingEngineCard.addView(label("Star registration, calibration and pixel integration", 12f, white, true), margin(0, 5, 0, 0))
         inspectionStatus = label("Ready. Add at least two LIGHT frames.", 11f, muted, false)
-        engineCard.addView(inspectionStatus, margin(0, 7, 0, 0))
+        stackingEngineCard.addView(inspectionStatus, margin(0, 7, 0, 0))
         process16Button = actionButton("START 16-BIT STACKING", accent)
         process16Button.setTextColor(Color.rgb(12, 14, 19))
         process16Button.setOnClickListener { start16BitStacking() }
-        engineCard.addView(process16Button, margin(0, 13, 0, 0))
+        stackingEngineCard.addView(process16Button, margin(0, 13, 0, 0))
         processButton = actionButton("LEGACY DNG STACK", Color.rgb(45, 48, 57))
         processButton.setOnClickListener { startStacking() }
-        engineCard.addView(processButton, margin(0, 7, 0, 0))
-        processPage.addView(engineCard)
+        stackingEngineCard.addView(processButton, margin(0, 7, 0, 0))
+        processPage.addView(stackingEngineCard)
+        val monitorCard = card()
+        val monitorHeader = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        monitorHeader.addView(label("PROCESSING STATUS", 10f, accent, true), LinearLayout.LayoutParams(0, -2, 1f))
+        processingPercent = label("READY", 10f, Color.rgb(151, 190, 165), true)
+        monitorHeader.addView(processingPercent)
+        monitorCard.addView(monitorHeader)
+        processingProgressBar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply { max = 100; progress = 0; isIndeterminate = false }
+        monitorCard.addView(processingProgressBar, margin(0, 9, 0, 0))
+        monitorCard.addView(label("PROCESSING LOG", 10f, accent, true), margin(0, 13, 0, 5))
+        processingLogText = label("Belum ada aktivitas. Log muncul saat stacking dimulai.", 10f, muted, false).apply {
+            typeface = Typeface.MONOSPACE
+            setPadding(dp(9), dp(8), dp(9), dp(8))
+            background = rounded(Color.rgb(17, 20, 27), 9)
+        }
+        monitorCard.addView(processingLogText)
+        val logActions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        logActions.addView(actionButton("VIEW ALL LOGS", Color.rgb(45, 48, 57)).apply {
+            setOnClickListener {
+                val content = TextView(this@MainActivity).apply {
+                    text = processingLogEntries.joinToString("\n").ifBlank { "Belum ada log." }
+                    textSize = 11f; setTextColor(white); typeface = Typeface.MONOSPACE
+                    setPadding(dp(16), dp(12), dp(16), dp(12))
+                }
+                val scroll = ScrollView(this@MainActivity).apply { addView(content) }
+                android.app.AlertDialog.Builder(this@MainActivity).setTitle("STARFORGE Processing Log")
+                    .setView(scroll).setPositiveButton("CLOSE", null).show()
+            }
+        }, LinearLayout.LayoutParams(0, dp(42), 1f).apply { marginEnd = dp(5) })
+        logActions.addView(actionButton("CLEAR LOG", Color.rgb(45, 48, 57)).apply {
+            setOnClickListener { processingLogEntries.clear(); processingLogText.text = "Log dibersihkan." }
+        }, LinearLayout.LayoutParams(0, dp(42), 1f).apply { marginStart = dp(5) })
+        monitorCard.addView(logActions, margin(0, 8, 0, 0))
+        processPage.addView(monitorCard, margin(0, 12, 0, 0))
 
         // 3 — LIVE STACKING (separate destination, not embedded in processing).
         val livePage = page()
@@ -476,7 +517,12 @@ class MainActivity : Activity() {
 
         // 4 — SETTINGS & DIAGNOSTICS
         val settingsPage = page()
-        settingsPage.addView(pageHeading("Settings", "Output destination and diagnostics"))
+        settingsPage.addView(pageHeading("More", "Live stacking, editor and diagnostics"))
+        val shortcuts = card()
+        shortcuts.addView(label("WORKSPACES", 10f, accent, true))
+        shortcuts.addView(actionButton("LIVE STACKING", Color.rgb(45, 48, 57)).apply { setOnClickListener { navigateTo(3) } }, margin(0, 8, 0, 0))
+        shortcuts.addView(actionButton("PHOTO EDITOR", Color.rgb(45, 48, 57)).apply { setOnClickListener { navigateTo(5) } }, margin(0, 6, 0, 0))
+        settingsPage.addView(shortcuts, margin(0, 0, 0, 12))
         val preferencesCard = card()
         preferencesCard.addView(label("WORKSPACE PREFERENCES", 10f, accent, true))
         preferencesCard.addView(label("STARFORGE keeps temporary processing data separate from exported results. Choose a permanent destination below.", 11f, muted, false), margin(0, 6, 0, 0))
@@ -716,7 +762,7 @@ class MainActivity : Activity() {
             setPadding(dp(8), dp(6), dp(8), dp(6))
             setBackgroundColor(Color.rgb(15, 17, 22))
         }
-        val navLabels = listOf("Home", "Frames", "Stack", "Live", "Settings", "Edit")
+        val navLabels = listOf("Home", "Library", "Process", "More")
         navLabels.forEachIndexed { index, name ->
             val item = TextView(this).apply {
                 text = name
@@ -725,7 +771,7 @@ class MainActivity : Activity() {
                 setTextColor(if (index == 0) white else muted)
                 setPadding(dp(3), dp(12), dp(3), dp(12))
                 background = rounded(if (index == 0) Color.rgb(48, 51, 61) else Color.TRANSPARENT, 9)
-                setOnClickListener { navigateTo(index) }
+                setOnClickListener { navigateTo(navTargets[index]) }
             }
             nav.addView(item, LinearLayout.LayoutParams(0, -2, 1f).apply {
                 setMargins(dp(2), 0, dp(2), 0)
@@ -733,9 +779,64 @@ class MainActivity : Activity() {
         }
         navBar = nav
         root.addView(nav)
+        root.setOnApplyWindowInsetsListener { view, insets ->
+            view.setPadding(0, insets.systemWindowInsetTop, 0, insets.systemWindowInsetBottom)
+            insets
+        }
+        root.requestApplyInsets()
         setContentView(root)
         navigateTo(currentPageIndex)
         updateOutputFolderStatus()
+    }
+
+    private fun appendProcessingLog(message: String) {
+        val timestamp = java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.getDefault()).format(java.util.Date())
+        processingLogEntries.add(timestamp + "  " + message)
+        if (processingLogEntries.size > 500) processingLogEntries.removeAt(0)
+        val recent = processingLogEntries.takeLast(4).joinToString("\n").ifBlank { "Belum ada aktivitas." }
+        if (::processingLogText.isInitialized) processingLogText.text = recent
+        if (::homeProcessingLog.isInitialized) homeProcessingLog.text = recent
+        if (::homeProcessingStatus.isInitialized) homeProcessingStatus.text = message
+    }
+
+    private fun updateProcessingStage(stage: String) {
+        if (stage != lastProcessingStage) { lastProcessingStage = stage; appendProcessingLog(stage) }
+        if (!::processingProgressBar.isInitialized) return
+        processingProgressBar.isIndeterminate = false
+        val match = Regex("([0-9]+)\\s*/\\s*([0-9]+)").find(stage)
+        if (match != null) {
+            val current = match.groupValues[1].toIntOrNull() ?: 0
+            val total = (match.groupValues[2].toIntOrNull() ?: 1).coerceAtLeast(1)
+            val ratio = (current * 100 / total).coerceIn(0, 100)
+            val base = when {
+                stage.contains("Membaca", true) -> 3
+                stage.contains("Menyiapkan luminance", true) -> 22
+                stage.contains("Menilai kualitas", true) -> 35
+                stage.contains("Menyelaraskan bintang", true) -> 48
+                stage.contains("Mengoreksi posisi", true) -> 70
+                else -> 5
+            }
+            val span = when {
+                stage.contains("Membaca", true) -> 17
+                stage.contains("Menyiapkan luminance", true) -> 13
+                stage.contains("Menilai kualitas", true) -> 13
+                stage.contains("Menyelaraskan bintang", true) -> 22
+                stage.contains("Mengoreksi posisi", true) -> 14
+                else -> 8
+            }
+            processingProgressBar.progress = base + ratio * span / 100
+        } else {
+            processingProgressBar.progress = when {
+                stage.contains("integrasi", true) || stage.contains("Menggabungkan", true) -> 88
+                stage.contains("noise", true) -> 92
+                stage.contains("Mengekspor", true) || stage.contains("Menyimpan TIFF", true) -> 96
+                stage.contains("JPEG", true) -> 98
+                else -> processingProgressBar.progress.coerceAtLeast(1)
+            }
+        }
+        processingPercent.text = processingProgressBar.progress.toString() + "% • RUNNING"
+        if (::homeProcessingStatus.isInitialized) homeProcessingStatus.text = stage
+        if (::homeProcessingSpinner.isInitialized) homeProcessingSpinner.visibility = android.view.View.VISIBLE
     }
 
     private fun chooseOutputFolder() {
@@ -888,6 +989,14 @@ class MainActivity : Activity() {
         }
 
         cancelStackRequested = false
+        processingLogEntries.clear()
+        lastProcessingStage = ""
+        processingProgressBar.progress = 0
+        processingProgressBar.isIndeterminate = true
+        processingPercent.text = "STARTING"
+        if (::homeProcessingSpinner.isInitialized) homeProcessingSpinner.visibility = android.view.View.VISIBLE
+        if (::homeProcessingStatus.isInitialized) homeProcessingStatus.text = "Stacking dimulai · ${lightFrames.size} LIGHT frame"
+        appendProcessingLog("Stacking dimulai; " + lightFrames.size + " LIGHT frame; method=" + method)
         sessionPrefs.edit().putBoolean("stacking_active", true).apply()
         process16Button.isEnabled = true
         process16Button.text = "CANCEL PROCESSING"
@@ -908,7 +1017,10 @@ class MainActivity : Activity() {
                 frames[FrameType.BIAS].orEmpty().toList(),
                 onProgress = { stage ->
                     runOnUiThread {
-                        if (!isFinishing && !isDestroyed) inspectionStatus.text = stage
+                        if (!isFinishing && !isDestroyed) {
+                            inspectionStatus.text = stage
+                            updateProcessingStage(stage)
+                        }
                     }
                 },
                 outputTreeUri = outputFolderUri
@@ -927,8 +1039,19 @@ class MainActivity : Activity() {
                 process16Button.isEnabled = true
                 process16Button.text = "STACK 16-BIT"
 
-                inspectionStatus.text =
-                    "16-bit stacking result: $result"
+                inspectionStatus.text = "16-bit stacking result: $result"
+                if (result.startsWith("OK|")) {
+                    processingProgressBar.isIndeterminate = false
+                    processingProgressBar.progress = 100
+                    processingPercent.text = "100% • COMPLETE"
+                    if (::homeProcessingSpinner.isInitialized) homeProcessingSpinner.visibility = android.view.View.GONE
+                    appendProcessingLog("Stacking selesai; hasil 16-bit berhasil dibuat.")
+                } else {
+                    processingProgressBar.isIndeterminate = false
+                    processingPercent.text = if (result.contains("dibatalkan", true)) "CANCELLED" else "FAILED"
+                    if (::homeProcessingSpinner.isInitialized) homeProcessingSpinner.visibility = android.view.View.GONE
+                    appendProcessingLog("ERROR • " + result.removePrefix("ERROR|"))
+                }
 
                 if (result.startsWith("OK|")) {
                     val outputPath = Regex("""OUTPUT:([^|]+)""").find(result)?.groupValues?.getOrNull(1)
@@ -1437,6 +1560,7 @@ class MainActivity : Activity() {
 
         container.removeAllViews()
         frameCounts[type]?.text = "${list.size} files"
+        homeFrameCounts[type]?.text = list.size.toString()
         frameListScrolls[type]?.layoutParams?.let { params ->
             // Show up to three rows; extra frames stay accessible in this small pane.
             params.height = dp(minOf(list.size, 3) * 40)
