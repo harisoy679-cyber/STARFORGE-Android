@@ -319,7 +319,7 @@ class MainActivity : Activity() {
         sr.addView(label("0%",23f,white,true).apply { gravity=Gravity.CENTER; background=GradientDrawable().apply { shape=GradientDrawable.OVAL; setColor(bg); setStroke(dp(9),Color.rgb(48,66,87)) } },LinearLayout.LayoutParams(dp(108),dp(108)).apply { marginEnd=dp(14) })
         sr.addView(android.view.View(this).apply { setBackgroundColor(Color.rgb(41,169,215)) },LinearLayout.LayoutParams(dp(1),dp(100)))
         val si=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; setPadding(dp(12),0,0,0) }
-        si.addView(label("▧  ${frames[FrameType.LIGHT].orEmpty().size} LIGHT frames",11f,white,false)); si.addView(label("◷  Elapsed : 00:00:00",11f,white,false),margin(0,7,0,0)); si.addView(label("▦  Memory : -- MB",11f,white,false),margin(0,7,0,0)); si.addView(label("ϟ  Engine : Rust Core",11f,white,false),margin(0,7,0,0)); sr.addView(si,LinearLayout.LayoutParams(0,-2,1f)); status.addView(sr,margin(0,9,0,0)); home.addView(status,margin(0,0,0,12))
+        si.addView(label("▧  ${frames[FrameType.LIGHT].orEmpty().size} LIGHT frames",11f,white,false)); si.addView(label("◷  Elapsed : 00:00:00",11f,white,false),margin(0,7,0,0)); si.addView(label("▦  Memory : -- MB",11f,white,false),margin(0,7,0,0)); engineStatus = label("ϟ  Engine : Checking...",11f,white,false); si.addView(engineStatus,margin(0,7,0,0)); sr.addView(si,LinearLayout.LayoutParams(0,-2,1f)); status.addView(sr,margin(0,9,0,0)); home.addView(status,margin(0,0,0,12))
         val logs=referenceCard(); val lh=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL; gravity=Gravity.CENTER_VERTICAL }
         lh.addView(label("▤",22f,accent,true)); lh.addView(label("Processing Log",14f,white,true),LinearLayout.LayoutParams(0,-2,1f).apply { marginStart=dp(9) }); lh.addView(label("View All  ›",11f,muted,false).apply { setOnClickListener { navigateTo(2) } }); logs.addView(lh)
         logs.addView(android.view.View(this).apply { setBackgroundColor(Color.rgb(48,66,83)) },LinearLayout.LayoutParams(-1,dp(1)).apply { topMargin=dp(8); bottomMargin=dp(8) })
@@ -1659,19 +1659,17 @@ class MainActivity : Activity() {
     }
 
     private fun updateEngineStatus() {
-        engineStatus.text = try {
+        if (!::engineStatus.isInitialized) return
+        val status = try {
             NativeBridge.engineStatus()
         } catch (error: LinkageError) {
-            // NativeBridge loads JNI during Kotlin object initialization. If the
-            // shared library or one of its dependencies cannot be loaded, the
-            // runtime may throw ExceptionInInitializerError (a LinkageError),
-            // not only UnsatisfiedLinkError. Keep the workspace launchable.
             android.util.Log.e("STARFORGE", "Native engine could not be loaded", error)
             "Native library unavailable"
         } catch (error: Exception) {
             android.util.Log.e("STARFORGE", "Native engine status check failed", error)
             "Native core unavailable"
         }
+        engineStatus.text = "ϟ  Engine : $status"
     }
 
     override fun onDestroy() {
