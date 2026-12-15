@@ -437,19 +437,19 @@ class MainActivity : Activity() {
         profile.addView(label("DARK  ·  FLAT  ·  BIAS\nOptional; add matching frames in Frame Library.", 11f, muted, false))
         processPage.addView(profile, margin(0, 0, 0, 12))
 
-        val engineCard = card()
-        engineCard.addView(label("NATIVE 16-BIT ENGINE", 10f, accent, true))
-        engineCard.addView(label("Star registration, calibration and pixel integration", 12f, white, true), margin(0, 5, 0, 0))
+        val stackingEngineCard = card()
+        stackingEngineCard.addView(label("NATIVE 16-BIT ENGINE", 10f, accent, true))
+        stackingEngineCard.addView(label("Star registration, calibration and pixel integration", 12f, white, true), margin(0, 5, 0, 0))
         inspectionStatus = label("Ready. Add at least two LIGHT frames.", 11f, muted, false)
-        engineCard.addView(inspectionStatus, margin(0, 7, 0, 0))
+        stackingEngineCard.addView(inspectionStatus, margin(0, 7, 0, 0))
         process16Button = actionButton("START 16-BIT STACKING", accent)
         process16Button.setTextColor(Color.rgb(12, 14, 19))
         process16Button.setOnClickListener { start16BitStacking() }
-        engineCard.addView(process16Button, margin(0, 13, 0, 0))
+        stackingEngineCard.addView(process16Button, margin(0, 13, 0, 0))
         processButton = actionButton("LEGACY DNG STACK", Color.rgb(45, 48, 57))
         processButton.setOnClickListener { startStacking() }
-        engineCard.addView(processButton, margin(0, 7, 0, 0))
-        processPage.addView(engineCard)
+        stackingEngineCard.addView(processButton, margin(0, 7, 0, 0))
+        processPage.addView(stackingEngineCard)
         val monitorCard = card()
         val monitorHeader = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         monitorHeader.addView(label("PROCESSING STATUS", 10f, accent, true), LinearLayout.LayoutParams(0, -2, 1f))
