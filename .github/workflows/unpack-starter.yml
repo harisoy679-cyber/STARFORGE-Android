@@ -263,7 +263,8 @@ jobs:
             printf '%12s bytes  %s\n' "$bytes" "$lib"
           done < <(unzip -Z1 "$APK" | grep -E '^lib/.*\.so$' || true)
           echo "=== REQUIRED ENGINE LIBRARY CHECK ==="
-          for abi in arm64-v8a armeabi-v7a; do
+          # Samsung A07 target: 64-bit ARM only.
+          for abi in arm64-v8a; do
             if unzip -Z1 "$APK" | grep -qx "lib/$abi/libstarforge_native.so"; then
               echo "FOUND: $abi/libstarforge_native.so"
             else
