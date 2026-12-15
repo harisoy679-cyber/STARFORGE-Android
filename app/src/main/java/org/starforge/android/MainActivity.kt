@@ -917,7 +917,7 @@ class MainActivity : Activity() {
                     outputTreeUri = outputFolderUri
                 )
             } catch (error: Exception) {
-                "ERROR|\${error.javaClass.simpleName}: \${error.message ?: "stacking gagal"}"
+                "ERROR|${error.javaClass.simpleName}: ${error.message ?: "stacking gagal"}"
             } finally {
                 activeStackThread = null
                 sessionPrefs.edit().putBoolean("stacking_active", false).apply()
