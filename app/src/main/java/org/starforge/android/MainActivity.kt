@@ -421,6 +421,16 @@ class MainActivity : Activity() {
                 gravity = Gravity.CENTER_VERTICAL
                 setPadding(dp(8), dp(8), dp(8), dp(8))
                 background = rounded(if (active) Color.rgb(43, 45, 57) else Color.rgb(30, 32, 40), 10)
+                isClickable = true
+                isFocusable = true
+                setOnClickListener {
+                    val message = if (item.third == StackModeDiagramView.Mode.INTERSECTION) {
+                        "Intersection Mode aktif dan dipakai engine 16-bit."
+                    } else {
+                        item.first + " belum tersedia di engine. Pilihan ini tidak akan diterapkan diam-diam; Intersection Mode tetap aktif."
+                    }
+                    Toast.makeText(this@MainActivity, message, Toast.LENGTH_LONG).show()
+                }
             }
             modeRow.addView(StackModeDiagramView(this, item.third), LinearLayout.LayoutParams(dp(112), dp(76)))
             val modeText = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
