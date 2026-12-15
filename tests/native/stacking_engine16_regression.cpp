@@ -140,6 +140,22 @@ int main() {
  for(std::size_t pixel=0;pixel<trailPixels;++pixel)
    for(std::size_t channel=0;channel<3;++channel)
      assert(trailOut[pixel*3+channel]==1000);
+ // DNG-like low-signal chroma noise: reject a transient colored hot pixel
+ // while preserving the common faint linear RGB sky signal.
+ std::vector<std::vector<std::uint16_t>> rawChroma(9, std::vector<std::uint16_t>(3));
+ p.clear();
+ for(std::size_t i=0;i<rawChroma.size();++i) {
+   rawChroma[i][0]=static_cast<std::uint16_t>(999+(i%3));
+   rawChroma[i][1]=static_cast<std::uint16_t>(1099+(i%3));
+   rawChroma[i][2]=static_cast<std::uint16_t>(899+(i%3));
+ }
+ rawChroma[8][0]=50000;
+ rawChroma[8][2]=45000;
+ for(const auto& f:rawChroma) p.push_back(f.data());
+ assert(starforge::stackRgbFrames16(p,1,4,out));
+ assert(out[0]>=999 && out[0]<=1001);
+ assert(out[1]>=1099 && out[1]<=1101);
+ assert(out[2]>=899 && out[2]<=901);
  // Masked integration must ignore invalid warp borders, not average them as black.
  std::vector<std::vector<std::uint16_t>> maskedFrames={
    {1000,2000,3000, 4000,5000,6000},
