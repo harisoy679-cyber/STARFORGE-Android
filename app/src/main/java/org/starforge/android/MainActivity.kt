@@ -242,8 +242,29 @@ class MainActivity : Activity() {
         }
         val milkyWayPhoto = ImageView(this).apply { scaleType = ImageView.ScaleType.CENTER_CROP }
         hero.addView(milkyWayPhoto, FrameLayout.LayoutParams(-1, -1))
-        // Bundled in the APK by the Android build workflow: no runtime download required.
-        milkyWayPhoto.setImageResource(R.drawable.starforge_milkyway)
+        // Decode a small sampled bitmap: the original photo is much larger than this banner.
+        // Loading it at full resolution can exhaust memory on entry-level Android phones.
+        try {
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            resources.openRawResource(R.drawable.starforge_milkyway).use {
+                BitmapFactory.decodeStream(it, null, bounds)
+            }
+            val targetWidth = (resources.displayMetrics.widthPixels - dp(32)).coerceAtLeast(dp(240))
+            val targetHeight = dp(124)
+            var sample = 1
+            while (bounds.outWidth / (sample * 2) >= targetWidth &&
+                bounds.outHeight / (sample * 2) >= targetHeight) sample *= 2
+            val options = BitmapFactory.Options().apply {
+                inSampleSize = sample
+                inPreferredConfig = android.graphics.Bitmap.Config.RGB_565
+            }
+            val bannerBitmap = resources.openRawResource(R.drawable.starforge_milkyway).use {
+                BitmapFactory.decodeStream(it, null, options)
+            }
+            if (bannerBitmap != null) milkyWayPhoto.setImageBitmap(bannerBitmap)
+        } catch (error: Exception) {
+            android.util.Log.w("STARFORGE", "Milky Way banner decode failed; using fallback background", error)
+        }
 
         hero.addView(android.view.View(this).apply {
             background = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
