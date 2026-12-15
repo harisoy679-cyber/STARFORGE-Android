@@ -242,30 +242,6 @@ class MainActivity : Activity() {
         }
         val milkyWayPhoto = ImageView(this).apply { scaleType = ImageView.ScaleType.CENTER_CROP }
         hero.addView(milkyWayPhoto, FrameLayout.LayoutParams(-1, -1))
-        // Decode a small sampled bitmap: the original photo is much larger than this banner.
-        // Loading it at full resolution can exhaust memory on entry-level Android phones.
-        try {
-            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-            resources.openRawResource(R.drawable.starforge_milkyway).use {
-                BitmapFactory.decodeStream(it, null, bounds)
-            }
-            val targetWidth = (resources.displayMetrics.widthPixels - dp(32)).coerceAtLeast(dp(240))
-            val targetHeight = dp(124)
-            var sample = 1
-            while (bounds.outWidth / (sample * 2) >= targetWidth &&
-                bounds.outHeight / (sample * 2) >= targetHeight) sample *= 2
-            val options = BitmapFactory.Options().apply {
-                inSampleSize = sample
-                inPreferredConfig = android.graphics.Bitmap.Config.RGB_565
-            }
-            val bannerBitmap = resources.openRawResource(R.drawable.starforge_milkyway).use {
-                BitmapFactory.decodeStream(it, null, options)
-            }
-            if (bannerBitmap != null) milkyWayPhoto.setImageBitmap(bannerBitmap)
-        } catch (error: Exception) {
-            android.util.Log.w("STARFORGE", "Milky Way banner decode failed; using fallback background", error)
-        }
-
         hero.addView(android.view.View(this).apply {
             background = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
                 intArrayOf(0xAA020914.toInt(), 0x33020A14, 0x99020914.toInt()))
@@ -723,8 +699,52 @@ class MainActivity : Activity() {
         navBar = nav
         root.addView(nav)
         setContentView(root)
+        loadMilkyWayBanner(milkyWayPhoto)
         navigateTo(currentPageIndex)
         updateOutputFolderStatus()
+    }
+
+    /**
+     * Decode the decorative hero image away from the main thread. A failure to
+     * allocate this optional bitmap must never prevent the stacking workspace
+     * from launching.
+     */
+    private fun loadMilkyWayBanner(target: ImageView) {
+        Thread({
+            var bitmap: android.graphics.Bitmap? = null
+            try {
+                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                resources.openRawResource(R.drawable.starforge_milkyway).use {
+                    BitmapFactory.decodeStream(it, null, bounds)
+                }
+                if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return@Thread
+
+                val maxWidth = (resources.displayMetrics.widthPixels - dp(32)).coerceAtLeast(dp(240))
+                val maxHeight = dp(124)
+                var sample = 1
+                while (bounds.outWidth / (sample * 2) >= maxWidth ||
+                    bounds.outHeight / (sample * 2) >= maxHeight) {
+                    sample *= 2
+                }
+                val options = BitmapFactory.Options().apply {
+                    inSampleSize = sample
+                    inPreferredConfig = android.graphics.Bitmap.Config.RGB_565
+                }
+                bitmap = resources.openRawResource(R.drawable.starforge_milkyway).use {
+                    BitmapFactory.decodeStream(it, null, options)
+                }
+            } catch (error: OutOfMemoryError) {
+                android.util.Log.e("STARFORGE", "Optional hero image skipped: insufficient memory", error)
+            } catch (error: Exception) {
+                android.util.Log.w("STARFORGE", "Optional hero image could not be decoded", error)
+            }
+
+            val decoded = bitmap ?: return@Thread
+            runOnUiThread {
+                if (!isFinishing && !isDestroyed) target.setImageBitmap(decoded)
+                else decoded.recycle()
+            }
+        }, "starforge-banner-loader").start()
     }
 
     private fun chooseOutputFolder() {
