@@ -42,6 +42,8 @@ class MainActivity : Activity() {
     private val frameLists = mutableMapOf<FrameType, LinearLayout>()
     private val frameListScrolls = mutableMapOf<FrameType, ScrollView>()
     private val frameCounts = mutableMapOf<FrameType, TextView>()
+    // Dashboard counters are separate from detailed Library page counters.
+    private val dashboardFrameCounts = mutableMapOf<FrameType, TextView>()
 
     private lateinit var totalCount: TextView
     private lateinit var engineStatus: TextView
@@ -303,7 +305,7 @@ class MainActivity : Activity() {
         FrameType.values().forEachIndexed { i,type ->
             val col = LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; gravity=Gravity.CENTER }
             col.addView(label("● ${type.title}",10f,statColors[i],true))
-            val count = label(frames[type].orEmpty().size.toString(),21f,white,true); col.addView(count,margin(0,6,0,0)); frameCounts[type]=count
+            val count = label(frames[type].orEmpty().size.toString(),21f,white,true); col.addView(count,margin(0,6,0,0)); dashboardFrameCounts[type]=count
             stats.addView(col,LinearLayout.LayoutParams(0,-2,1f))
             if(i<3) stats.addView(android.view.View(this).apply { setBackgroundColor(Color.rgb(54,72,91)) },LinearLayout.LayoutParams(dp(1),dp(55)))
         }
@@ -946,27 +948,32 @@ class MainActivity : Activity() {
         process16Button.isEnabled = true
         process16Button.text = "CANCEL PROCESSING"
 
-        inspectionStatus.text =
-            "STARFORGE 16-bit stacking started..."
+        // Immediate UI feedback while the background worker is queued.
+        inspectionStatus.text = "Menyiapkan stacking 16-bit…" 
+        process16Button.text = "CANCEL PROCESSING"
+        process16Button.isEnabled = true
+        Toast.makeText(this, "STARFORGE: stacking dimulai…", Toast.LENGTH_SHORT).show()
 
         inspectionExecutor.execute {
             activeStackThread = Thread.currentThread()
             if (cancelStackRequested) Thread.currentThread().interrupt()
             val result = try {
                 Starforge16StackingWorkflow.process(
-                this@MainActivity,
-                lightFrames,
-                method,
-                frames[FrameType.DARK].orEmpty().toList(),
-                frames[FrameType.FLAT].orEmpty().toList(),
-                frames[FrameType.BIAS].orEmpty().toList(),
-                onProgress = { stage ->
-                    runOnUiThread {
-                        if (!isFinishing && !isDestroyed) inspectionStatus.text = stage
-                    }
-                },
-                outputTreeUri = outputFolderUri
+                    this@MainActivity,
+                    lightFrames,
+                    method,
+                    frames[FrameType.DARK].orEmpty().toList(),
+                    frames[FrameType.FLAT].orEmpty().toList(),
+                    frames[FrameType.BIAS].orEmpty().toList(),
+                    onProgress = { stage ->
+                        runOnUiThread {
+                            if (!isFinishing && !isDestroyed) inspectionStatus.text = stage
+                        }
+                    },
+                    outputTreeUri = outputFolderUri
                 )
+            } catch (error: Exception) {
+                "ERROR|${error.javaClass.simpleName}: ${error.message ?: "stacking gagal"}"
             } finally {
                 activeStackThread = null
                 sessionPrefs.edit().putBoolean("stacking_active", false).apply()
@@ -1491,6 +1498,7 @@ class MainActivity : Activity() {
 
         container.removeAllViews()
         frameCounts[type]?.text = "${list.size} files"
+        dashboardFrameCounts[type]?.text = list.size.toString()
         frameListScrolls[type]?.layoutParams?.let { params ->
             // Show up to three rows; extra frames stay accessible in this small pane.
             params.height = dp(minOf(list.size, 3) * 40)
