@@ -892,27 +892,32 @@ class MainActivity : Activity() {
         process16Button.isEnabled = true
         process16Button.text = "CANCEL PROCESSING"
 
-        inspectionStatus.text =
-            "STARFORGE 16-bit stacking started..."
+        // Give immediate feedback on the UI thread before any file decoding or native work.
+        inspectionStatus.text = "Menyiapkan stacking 16-bit…"
+        process16Button.text = "CANCEL PROCESSING"
+        process16Button.isEnabled = true
+        Toast.makeText(this, "STARFORGE: stacking dimulai…", Toast.LENGTH_SHORT).show()
 
         inspectionExecutor.execute {
             activeStackThread = Thread.currentThread()
             if (cancelStackRequested) Thread.currentThread().interrupt()
             val result = try {
                 Starforge16StackingWorkflow.process(
-                this@MainActivity,
-                lightFrames,
-                method,
-                frames[FrameType.DARK].orEmpty().toList(),
-                frames[FrameType.FLAT].orEmpty().toList(),
-                frames[FrameType.BIAS].orEmpty().toList(),
-                onProgress = { stage ->
-                    runOnUiThread {
-                        if (!isFinishing && !isDestroyed) inspectionStatus.text = stage
-                    }
-                },
-                outputTreeUri = outputFolderUri
+                    this@MainActivity,
+                    lightFrames,
+                    method,
+                    frames[FrameType.DARK].orEmpty().toList(),
+                    frames[FrameType.FLAT].orEmpty().toList(),
+                    frames[FrameType.BIAS].orEmpty().toList(),
+                    onProgress = { stage ->
+                        runOnUiThread {
+                            if (!isFinishing && !isDestroyed) inspectionStatus.text = stage
+                        }
+                    },
+                    outputTreeUri = outputFolderUri
                 )
+            } catch (error: Exception) {
+                "ERROR|\${error.javaClass.simpleName}: \${error.message ?: "stacking gagal"}"
             } finally {
                 activeStackThread = null
                 sessionPrefs.edit().putBoolean("stacking_active", false).apply()
