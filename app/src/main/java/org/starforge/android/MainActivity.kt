@@ -15,6 +15,7 @@ import android.widget.ArrayAdapter
 import android.widget.Button
 import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.ProgressBar
 import android.widget.ScrollView
 import android.widget.SeekBar
 import android.widget.Spinner
@@ -43,6 +44,11 @@ class MainActivity : Activity() {
     private lateinit var engineStatus: TextView
     private lateinit var inspectionStatus: TextView
     private lateinit var inspectionResults: LinearLayout
+    private lateinit var processingProgressBar: ProgressBar
+    private lateinit var processingPercent: TextView
+    private lateinit var processingLogText: TextView
+    private val processingLogEntries = mutableListOf<String>()
+    private var lastProcessingStage = ""
     private lateinit var processButton: Button
     private lateinit var process16Button: Button
     private lateinit var stackingMethodSpinner: Spinner
@@ -442,6 +448,39 @@ class MainActivity : Activity() {
         processButton.setOnClickListener { startStacking() }
         engineCard.addView(processButton, margin(0, 7, 0, 0))
         processPage.addView(engineCard)
+        val monitorCard = card()
+        val monitorHeader = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        monitorHeader.addView(label("PROCESSING STATUS", 10f, accent, true), LinearLayout.LayoutParams(0, -2, 1f))
+        processingPercent = label("READY", 10f, Color.rgb(151, 190, 165), true)
+        monitorHeader.addView(processingPercent)
+        monitorCard.addView(monitorHeader)
+        processingProgressBar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply { max = 100; progress = 0; isIndeterminate = false }
+        monitorCard.addView(processingProgressBar, margin(0, 9, 0, 0))
+        monitorCard.addView(label("PROCESSING LOG", 10f, accent, true), margin(0, 13, 0, 5))
+        processingLogText = label("Belum ada aktivitas. Log muncul saat stacking dimulai.", 10f, muted, false).apply {
+            typeface = Typeface.MONOSPACE
+            setPadding(dp(9), dp(8), dp(9), dp(8))
+            background = rounded(Color.rgb(17, 20, 27), 9)
+        }
+        monitorCard.addView(processingLogText)
+        val logActions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        logActions.addView(actionButton("VIEW ALL LOGS", Color.rgb(45, 48, 57)).apply {
+            setOnClickListener {
+                val content = TextView(this@MainActivity).apply {
+                    text = processingLogEntries.joinToString("\n").ifBlank { "Belum ada log." }
+                    textSize = 11f; setTextColor(white); typeface = Typeface.MONOSPACE
+                    setPadding(dp(16), dp(12), dp(16), dp(12))
+                }
+                val scroll = ScrollView(this@MainActivity).apply { addView(content) }
+                android.app.AlertDialog.Builder(this@MainActivity).setTitle("STARFORGE Processing Log")
+                    .setView(scroll).setPositiveButton("CLOSE", null).show()
+            }
+        }, LinearLayout.LayoutParams(0, dp(42), 1f).apply { marginEnd = dp(5) })
+        logActions.addView(actionButton("CLEAR LOG", Color.rgb(45, 48, 57)).apply {
+            setOnClickListener { processingLogEntries.clear(); processingLogText.text = "Log dibersihkan." }
+        }, LinearLayout.LayoutParams(0, dp(42), 1f).apply { marginStart = dp(5) })
+        monitorCard.addView(logActions, margin(0, 8, 0, 0))
+        processPage.addView(monitorCard, margin(0, 12, 0, 0))
 
         // 3 — LIVE STACKING (separate destination, not embedded in processing).
         val livePage = page()
@@ -738,6 +777,51 @@ class MainActivity : Activity() {
         updateOutputFolderStatus()
     }
 
+    private fun appendProcessingLog(message: String) {
+        val timestamp = java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.getDefault()).format(java.util.Date())
+        processingLogEntries.add(timestamp + "  " + message)
+        if (processingLogEntries.size > 500) processingLogEntries.removeAt(0)
+        if (::processingLogText.isInitialized) processingLogText.text = processingLogEntries.takeLast(5).joinToString("\n")
+    }
+
+    private fun updateProcessingStage(stage: String) {
+        if (stage != lastProcessingStage) { lastProcessingStage = stage; appendProcessingLog(stage) }
+        if (!::processingProgressBar.isInitialized) return
+        processingProgressBar.isIndeterminate = false
+        val match = Regex("([0-9]+)\\s*/\\s*([0-9]+)").find(stage)
+        if (match != null) {
+            val current = match.groupValues[1].toIntOrNull() ?: 0
+            val total = (match.groupValues[2].toIntOrNull() ?: 1).coerceAtLeast(1)
+            val ratio = (current * 100 / total).coerceIn(0, 100)
+            val base = when {
+                stage.contains("Membaca", true) -> 3
+                stage.contains("Menyiapkan luminance", true) -> 22
+                stage.contains("Menilai kualitas", true) -> 35
+                stage.contains("Menyelaraskan bintang", true) -> 48
+                stage.contains("Mengoreksi posisi", true) -> 70
+                else -> 5
+            }
+            val span = when {
+                stage.contains("Membaca", true) -> 17
+                stage.contains("Menyiapkan luminance", true) -> 13
+                stage.contains("Menilai kualitas", true) -> 13
+                stage.contains("Menyelaraskan bintang", true) -> 22
+                stage.contains("Mengoreksi posisi", true) -> 14
+                else -> 8
+            }
+            processingProgressBar.progress = base + ratio * span / 100
+        } else {
+            processingProgressBar.progress = when {
+                stage.contains("integrasi", true) || stage.contains("Menggabungkan", true) -> 88
+                stage.contains("noise", true) -> 92
+                stage.contains("Mengekspor", true) || stage.contains("Menyimpan TIFF", true) -> 96
+                stage.contains("JPEG", true) -> 98
+                else -> processingProgressBar.progress.coerceAtLeast(1)
+            }
+        }
+        processingPercent.text = processingProgressBar.progress.toString() + "% • RUNNING"
+    }
+
     private fun chooseOutputFolder() {
         val intent = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or
@@ -888,6 +972,12 @@ class MainActivity : Activity() {
         }
 
         cancelStackRequested = false
+        processingLogEntries.clear()
+        lastProcessingStage = ""
+        processingProgressBar.progress = 0
+        processingProgressBar.isIndeterminate = true
+        processingPercent.text = "STARTING"
+        appendProcessingLog("Stacking dimulai; " + lightFrames.size + " LIGHT frame; method=" + method)
         sessionPrefs.edit().putBoolean("stacking_active", true).apply()
         process16Button.isEnabled = true
         process16Button.text = "CANCEL PROCESSING"
@@ -908,7 +998,10 @@ class MainActivity : Activity() {
                 frames[FrameType.BIAS].orEmpty().toList(),
                 onProgress = { stage ->
                     runOnUiThread {
-                        if (!isFinishing && !isDestroyed) inspectionStatus.text = stage
+                        if (!isFinishing && !isDestroyed) {
+                            inspectionStatus.text = stage
+                            updateProcessingStage(stage)
+                        }
                     }
                 },
                 outputTreeUri = outputFolderUri
@@ -927,8 +1020,17 @@ class MainActivity : Activity() {
                 process16Button.isEnabled = true
                 process16Button.text = "STACK 16-BIT"
 
-                inspectionStatus.text =
-                    "16-bit stacking result: $result"
+                inspectionStatus.text = "16-bit stacking result: $result"
+                if (result.startsWith("OK|")) {
+                    processingProgressBar.isIndeterminate = false
+                    processingProgressBar.progress = 100
+                    processingPercent.text = "100% • COMPLETE"
+                    appendProcessingLog("Stacking selesai; hasil 16-bit berhasil dibuat.")
+                } else {
+                    processingProgressBar.isIndeterminate = false
+                    processingPercent.text = if (result.contains("dibatalkan", true)) "CANCELLED" else "FAILED"
+                    appendProcessingLog("ERROR • " + result.removePrefix("ERROR|"))
+                }
 
                 if (result.startsWith("OK|")) {
                     val outputPath = Regex("""OUTPUT:([^|]+)""").find(result)?.groupValues?.getOrNull(1)
