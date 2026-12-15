@@ -4,7 +4,7 @@ name: Build STARFORGE APK and Source ZIP
 
 on:
   push:
-    branches: [ main ]
+    branches: [ main, ui/professional-compact-redesign ]
     paths:
       - "*.zip"
       - "app/**"
@@ -311,6 +311,18 @@ jobs:
         run: |
           set -euo pipefail
           bash tests/native/run.sh
+
+      # Bundle the public-domain USGS Milky Way photo into the APK resources.
+      - name: Download STARFORGE Milky Way background asset
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p app/src/main/res/drawable-nodpi
+          curl --fail --location --retry 3 --connect-timeout 20 \
+            "https://d9-wret.s3.us-west-2.amazonaws.com/assets/palladium/production/s3fs-public/thumbnails/image/A.BARTH_.15.MILKYWAY.05252019.jpg" \
+            --output app/src/main/res/drawable-nodpi/starforge_milkyway.jpg
+          test -s app/src/main/res/drawable-nodpi/starforge_milkyway.jpg
+          file app/src/main/res/drawable-nodpi/starforge_milkyway.jpg
 
       # 9. Build APK
       - name: Build STARFORGE APK

@@ -31,7 +31,7 @@ object Raw16DemosaicManager {
                 }
             }
         } catch (_: Exception) { }
-        val raw = "${uri}|$name|$size|$modified"
+        val raw = "STARFORGE_RAW16_NEUTRAL_LINEAR_V2|${uri}|$name|$size|$modified"
         return MessageDigest.getInstance("SHA-256").digest(raw.toByteArray())
             .joinToString("") { "%02x".format(it) }
     }

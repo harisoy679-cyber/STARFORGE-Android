@@ -54,8 +54,16 @@ Java_org_starforge_android_NativeBridge_demosaicRawToPpm16(
 
         processor.imgdata.params.output_bps = 16;
         processor.imgdata.params.output_color = 1;
-        processor.imgdata.params.use_camera_wb = 1;
+        // Astrophotography frames should be integrated before camera white-balance
+        // gains amplify weak red/blue sensor channels and their chroma noise.
+        // Keep a neutral linear sensor response; color calibration/stretch belongs
+        // after stacking, not independently in every source frame.
+        processor.imgdata.params.use_camera_wb = 0;
         processor.imgdata.params.use_auto_wb = 0;
+        processor.imgdata.params.user_mul[0] = 1.0f;
+        processor.imgdata.params.user_mul[1] = 1.0f;
+        processor.imgdata.params.user_mul[2] = 1.0f;
+        processor.imgdata.params.user_mul[3] = 1.0f;
         processor.imgdata.params.no_auto_bright = 1;
         processor.imgdata.params.user_qual = 3;
         // Preserve linear sensor values for calibration and stacking.
