@@ -41,6 +41,7 @@ class MainActivity : Activity() {
     private val frameCounts = mutableMapOf<FrameType, TextView>()
     private val homeFrameCounts = mutableMapOf<FrameType, TextView>()
     private lateinit var homeProcessingStatus: TextView
+    private lateinit var homeProcessingSpinner: ProgressBar
     private lateinit var homeProcessingLog: TextView
 
     private lateinit var totalCount: TextView
@@ -307,11 +308,11 @@ class MainActivity : Activity() {
         home.addView(sectionTitle("PROCESSING STATUS"))
         val homeStatusCard = card()
         val statusRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        val homeSpinner = ProgressBar(this).apply {
+        homeProcessingSpinner = ProgressBar(this).apply {
             isIndeterminate = true
             visibility = android.view.View.GONE
         }
-        statusRow.addView(homeSpinner, LinearLayout.LayoutParams(dp(26), dp(26)).apply { marginEnd = dp(10) })
+        statusRow.addView(homeProcessingSpinner, LinearLayout.LayoutParams(dp(26), dp(26)).apply { marginEnd = dp(10) })
         homeProcessingStatus = label("Ready · waiting for LIGHT frames", 11f, white, true)
         statusRow.addView(homeProcessingStatus, LinearLayout.LayoutParams(0, -2, 1f))
         homeStatusCard.addView(statusRow)
@@ -835,6 +836,7 @@ class MainActivity : Activity() {
         }
         processingPercent.text = processingProgressBar.progress.toString() + "% • RUNNING"
         if (::homeProcessingStatus.isInitialized) homeProcessingStatus.text = stage
+        if (::homeProcessingSpinner.isInitialized) homeProcessingSpinner.visibility = android.view.View.VISIBLE
     }
 
     private fun chooseOutputFolder() {
@@ -992,6 +994,8 @@ class MainActivity : Activity() {
         processingProgressBar.progress = 0
         processingProgressBar.isIndeterminate = true
         processingPercent.text = "STARTING"
+        if (::homeProcessingSpinner.isInitialized) homeProcessingSpinner.visibility = android.view.View.VISIBLE
+        if (::homeProcessingStatus.isInitialized) homeProcessingStatus.text = "Stacking dimulai · ${lightFrames.size} LIGHT frame"
         appendProcessingLog("Stacking dimulai; " + lightFrames.size + " LIGHT frame; method=" + method)
         sessionPrefs.edit().putBoolean("stacking_active", true).apply()
         process16Button.isEnabled = true
@@ -1040,10 +1044,12 @@ class MainActivity : Activity() {
                     processingProgressBar.isIndeterminate = false
                     processingProgressBar.progress = 100
                     processingPercent.text = "100% • COMPLETE"
+                    if (::homeProcessingSpinner.isInitialized) homeProcessingSpinner.visibility = android.view.View.GONE
                     appendProcessingLog("Stacking selesai; hasil 16-bit berhasil dibuat.")
                 } else {
                     processingProgressBar.isIndeterminate = false
                     processingPercent.text = if (result.contains("dibatalkan", true)) "CANCELLED" else "FAILED"
+                    if (::homeProcessingSpinner.isInitialized) homeProcessingSpinner.visibility = android.view.View.GONE
                     appendProcessingLog("ERROR • " + result.removePrefix("ERROR|"))
                 }
 
