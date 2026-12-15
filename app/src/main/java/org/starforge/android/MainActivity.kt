@@ -96,8 +96,12 @@ class MainActivity : Activity() {
 
     private fun startWorkspace() {
         CrashReporter.markLaunchStarted(this, "onCreate")
+        // Keep system bars and the display cutout outside the app content.
+        // Android 15+ enforces edge-to-edge for targetSdk 35, so apply safe insets
+        // directly to the root workspace instead of drawing beneath the notch/nav area.
         window.statusBarColor = bg
         window.navigationBarColor = bg
+        window.decorView.systemUiVisibility = 0
 
         CrashReporter.setStage(this, "restoreSession")
         restoreSession()
@@ -283,7 +287,9 @@ class MainActivity : Activity() {
         heroContent.addView(heroText, LinearLayout.LayoutParams(0,-2,1f))
         heroContent.addView(label("⚙",22f,white,true).apply { setOnClickListener { navigateTo(4) } })
         hero.addView(heroContent, FrameLayout.LayoutParams(-1, -2, Gravity.CENTER_VERTICAL))
-        home.addView(hero, margin(0,0,0,12))
+        // The background ImageView uses MATCH_PARENT. Give its wrapping FrameLayout
+        // a fixed banner height so it cannot expand to the full ScrollView viewport.
+        home.addView(hero, margin(0,0,0,12).apply { height = dp(132) })
         val libraryCard = referenceCard()
         val libraryHead = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         libraryHead.addView(label("▱",25f,Color.rgb(40,190,238),true))
@@ -724,6 +730,20 @@ class MainActivity : Activity() {
         navBar = nav
         root.addView(nav)
         setContentView(root)
+        // Respect status bar, camera cutout/notch and bottom system navigation area.
+        root.setOnApplyWindowInsetsListener { view, insets ->
+            val cutoutTop = if (android.os.Build.VERSION.SDK_INT >= 28) {
+                insets.displayCutout?.safeInsetTop ?: 0
+            } else 0
+            val cutoutBottom = if (android.os.Build.VERSION.SDK_INT >= 28) {
+                insets.displayCutout?.safeInsetBottom ?: 0
+            } else 0
+            val topInset = maxOf(insets.systemWindowInsetTop, cutoutTop)
+            val bottomInset = maxOf(insets.systemWindowInsetBottom, cutoutBottom)
+            view.setPadding(0, topInset, 0, bottomInset)
+            insets
+        }
+        root.requestApplyInsets()
         loadMilkyWayBanner(milkyWayPhoto)
         navigateTo(currentPageIndex)
         updateOutputFolderStatus()
