@@ -180,6 +180,7 @@ class MainActivity : Activity() {
         }
         val pageViews = mutableListOf<ScrollView>()
         var navBar: LinearLayout? = null
+        val navTargets = listOf(0, 1, 2, 4)
         fun navigateTo(index: Int) {
             val safeIndex = index.coerceIn(0, pageViews.lastIndex)
             showPage(safeIndex, pageViews)
@@ -760,7 +761,6 @@ class MainActivity : Activity() {
             setPadding(dp(8), dp(6), dp(8), dp(6))
             setBackgroundColor(Color.rgb(15, 17, 22))
         }
-        val navTargets = listOf(0, 1, 2, 4)
         val navLabels = listOf("Home", "Library", "Process", "More")
         navLabels.forEachIndexed { index, name ->
             val item = TextView(this).apply {
