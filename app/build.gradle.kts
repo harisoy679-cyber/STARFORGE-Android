@@ -4,6 +4,7 @@ plugins {
 }
 
 android {
+    // Samsung A07 target: arm64-v8a only; keeps the install package lean.
     namespace = "org.starforge.android"
     compileSdk = 35
 
