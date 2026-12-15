@@ -82,8 +82,24 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        val previousCrash = CrashReporter.pendingReport(this)
+        if (previousCrash != null) {
+            CrashReporter.showReportScreen(this, previousCrash) {
+                // Clear diagnostic state only. Never erase the user's saved LIGHT/DARK/FLAT/BIAS URIs.
+                CrashReporter.clearReport(this)
+                startWorkspace()
+            }
+            return
+        }
+        startWorkspace()
+    }
+
+    private fun startWorkspace() {
+        CrashReporter.markLaunchStarted(this, "onCreate")
         window.statusBarColor = bg
         window.navigationBarColor = bg
+
+        CrashReporter.setStage(this, "restoreSession")
         restoreSession()
         restoredInterruptedStack = sessionPrefs.getBoolean("stacking_active", false)
         // A worker thread cannot survive Android killing the app process. Never
@@ -92,8 +108,14 @@ class MainActivity : Activity() {
             sessionPrefs.edit().putBoolean("stacking_active", false).apply()
         }
         currentPageIndex = sessionPrefs.getInt("selected_page", 0).coerceIn(0, 5)
+
+        CrashReporter.setStage(this, "buildWorkspace")
         buildWorkspace()
+
+        CrashReporter.setStage(this, "loadNativeEngine")
         updateEngineStatus()
+
+        CrashReporter.setStage(this, "restoreFrameLists")
         FrameType.values().forEach { updateFrameList(it) }
         updateTotalCount()
         if (restoredInterruptedStack && ::inspectionStatus.isInitialized) {
@@ -101,6 +123,9 @@ class MainActivity : Activity() {
             process16Button.isEnabled = true
             process16Button.text = "STACK 16-BIT"
         }
+
+        // Only mark startup complete after the first workspace frame is posted.
+        window.decorView.post { CrashReporter.markLaunchFinished(this) }
     }
 
     private fun restoreSession() {
