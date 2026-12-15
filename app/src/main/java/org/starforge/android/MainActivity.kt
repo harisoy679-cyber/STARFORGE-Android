@@ -1616,9 +1616,15 @@ class MainActivity : Activity() {
     private fun updateEngineStatus() {
         engineStatus.text = try {
             NativeBridge.engineStatus()
-        } catch (_: UnsatisfiedLinkError) {
+        } catch (error: LinkageError) {
+            // NativeBridge loads JNI during Kotlin object initialization. If the
+            // shared library or one of its dependencies cannot be loaded, the
+            // runtime may throw ExceptionInInitializerError (a LinkageError),
+            // not only UnsatisfiedLinkError. Keep the workspace launchable.
+            android.util.Log.e("STARFORGE", "Native engine could not be loaded", error)
             "Native library unavailable"
-        } catch (_: Exception) {
+        } catch (error: Exception) {
+            android.util.Log.e("STARFORGE", "Native engine status check failed", error)
             "Native core unavailable"
         }
     }
