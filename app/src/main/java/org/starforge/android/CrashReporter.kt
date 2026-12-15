@@ -153,7 +153,7 @@ object CrashReporter {
             .getString(KEY_STAGE, "unknown") ?: "unknown"
 
     private fun deviceLine(): String =
-        "Device: ${Build.MANUFACTURER} ${Build.MODEL}; Android ${Build.VERSION.RELEASE} (SDK ${Build.VERSION.SDK_INT); ABI ${Build.SUPPORTED_ABIS.joinToString()}"
+        "Device: ${Build.MANUFACTURER} ${Build.MODEL}; Android ${Build.VERSION.RELEASE} (SDK ${Build.VERSION.SDK_INT}); ABI ${Build.SUPPORTED_ABIS.joinToString()}"
 
     fun showReportScreen(activity: Activity, report: String, onContinue: () -> Unit) {
         val density = activity.resources.displayMetrics.density
