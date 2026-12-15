@@ -47,116 +47,20 @@ jobs:
         uses: actions/checkout@v4
 
       # 2. Pilih ZIP update yang benar-benar berisi proyek Android
-      - name: Select newest project ZIP
+      # Repository source is authoritative. Never overwrite it with an older
+      # incremental ZIP during CI; legacy ZIPs may contain stale UI files.
+      - name: Disable legacy ZIP source override
         id: archive
         shell: bash
         run: |
-          set -euo pipefail
+          echo "apply_update=false" >> "$GITHUB_OUTPUT"
+          echo "Legacy ZIP auto-application is disabled; building committed repository source only."
 
-          ZIP_FILE=""
-
-          while IFS= read -r candidate; do
-            if unzip -Z1 "$candidate" 2>/dev/null | grep -Eq '(^|/)settings\.gradle\.kts$'; then
-              ZIP_FILE="$candidate"
-              echo "ZIP proyek ditemukan: $candidate"
-            else
-              echo "Melewati ZIP tambahan: $candidate"
-            fi
-          done < <(
-            find . -maxdepth 1 -type f \
-              -name 'STARFORGE-Android-Update-*.zip' \
-              -print | sort -V
-          )
-
-          if [ -z "$ZIP_FILE" ]; then
-            echo "Tidak ada ZIP proyek baru."
-            echo "Build akan menggunakan source repository saat ini."
-            echo "apply_update=false" >> "$GITHUB_OUTPUT"
-          else
-            echo "apply_update=true" >> "$GITHUB_OUTPUT"
-            echo "zip_file=$ZIP_FILE" >> "$GITHUB_OUTPUT"
-            echo "ZIP terpilih: $ZIP_FILE"
-          fi
-
-      # 3. Terapkan ZIP update jika tersedia
       - name: Apply incremental ZIP
         if: steps.archive.outputs.apply_update == 'true'
-        env:
-          ZIP_FILE: ${{ steps.archive.outputs.zip_file }}
-        shell: bash
         run: |
-          set -euo pipefail
-
-          TMP="$RUNNER_TEMP/starforge-update"
-          mkdir -p "$TMP"
-
-          unzip -q "$ZIP_FILE" -d "$TMP"
-
-          PROJECT_DIR="$(
-            find "$TMP" \
-              -name settings.gradle.kts \
-              -print -quit | xargs -r dirname
-          )"
-
-          if [ -z "$PROJECT_DIR" ] || [ ! -d "$PROJECT_DIR" ]; then
-            echo "Direktori proyek tidak ditemukan."
-            exit 1
-          fi
-
-          # Keep the repository's CI-validated warp implementation authoritative.
-          OVERRIDE_DIR="$RUNNER_TEMP/starforge-ci-overrides"
-          mkdir -p "$OVERRIDE_DIR"
-          cp "$GITHUB_WORKSPACE/app/src/main/cpp/warp_rgb16.h" "$OVERRIDE_DIR/warp_rgb16.h"
-
-          MANIFEST="$PROJECT_DIR/UPDATE-MANIFEST.txt"
-
-          # Terapkan file yang tercantum dalam manifest
-          if [ -f "$MANIFEST" ]; then
-            while IFS= read -r path || [ -n "$path" ]; do
-              path="${path%%#*}"
-              path="$(printf '%s' "$path" | xargs)"
-
-              [ -z "$path" ] && continue
-
-              case "$path" in
-                /*|*..*)
-                  echo "Path tidak aman: $path"
-                  exit 1
-                  ;;
-              esac
-
-              if [ ! -f "$PROJECT_DIR/$path" ]; then
-                echo "File manifest tidak ditemukan: $path"
-                exit 1
-              fi
-
-              mkdir -p "$(dirname "$GITHUB_WORKSPACE/$path")"
-
-              cp -f \
-                "$PROJECT_DIR/$path" \
-                "$GITHUB_WORKSPACE/$path"
-
-            done < "$MANIFEST"
-          fi
-
-          # Salin file baru yang belum tersedia
-          while IFS= read -r -d '' file; do
-            rel="${file#"$PROJECT_DIR/"}"
-
-            [ "$rel" = "UPDATE-MANIFEST.txt" ] && continue
-            [ "$rel" = "settings.gradle.kts" ] && continue
-
-            if [ ! -e "$GITHUB_WORKSPACE/$rel" ]; then
-              mkdir -p "$(dirname "$GITHUB_WORKSPACE/$rel")"
-              cp -a "$file" "$GITHUB_WORKSPACE/$rel"
-            fi
-
-          done < <(find "$PROJECT_DIR" -type f -print0)
-
-          # Incremental source ZIPs may contain an older warp header; restore the tested repository version.
-          cp "$OVERRIDE_DIR/warp_rgb16.h" "$GITHUB_WORKSPACE/app/src/main/cpp/warp_rgb16.h"
-
-          echo "Update STARFORGE berhasil diterapkan."
+          echo "No legacy ZIP should be applied."
+          exit 1
 
       # 4. Rust host tests
       - name: Set up Rust
