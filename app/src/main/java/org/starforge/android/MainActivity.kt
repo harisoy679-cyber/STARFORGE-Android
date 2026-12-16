@@ -703,6 +703,23 @@ class MainActivity : Activity() {
         backgroundPage.addView(methodCard, margin(0, 0, 0, 12))
         backgroundPage.addView(bgEngine)
 
+        // 6 — ABOUT: a real destination for the About navigation item.
+        val aboutPage = page()
+        aboutPage.addView(pageHeading("About STARFORGE", "Astrophotography processing workspace"))
+        val aboutCard = card()
+        aboutCard.addView(label("STARFORGE", 19f, white, true))
+        aboutCard.addView(label("Version 1.0.0", 12f, accent, true), margin(0, 5, 0, 0))
+        aboutCard.addView(label("Native 16-bit stacking · LibRaw DNG decoding · Rust processing core", 11f, muted, false), margin(0, 9, 0, 0))
+        aboutPage.addView(aboutCard, margin(0, 0, 0, 12))
+        val aboutEngine = card()
+        aboutEngine.addView(label("ENGINE CAPABILITIES", 10f, accent, true))
+        aboutEngine.addView(label("RAW decoding and RGB16 stacking are available. CFA-domain calibration and RAW-domain integration are still under development and are not claimed as completed.", 11f, muted, false), margin(0, 7, 0, 0))
+        aboutPage.addView(aboutEngine, margin(0, 0, 0, 12))
+        val aboutCredits = card()
+        aboutCredits.addView(label("OPEN-SOURCE COMPONENTS", 10f, accent, true))
+        aboutCredits.addView(label("LibRaw is used for camera RAW decoding. The STARFORGE Rust core provides native processing kernels. See the repository documentation for component licenses and image credits.", 11f, muted, false), margin(0, 7, 0, 0))
+        aboutPage.addView(aboutCredits)
+
         root.addView(pages, LinearLayout.LayoutParams(-1, 0, 1f))
         val nav = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -711,7 +728,7 @@ class MainActivity : Activity() {
             setBackgroundColor(Color.rgb(14, 20, 28))
         }
         val navLabels = listOf("⌂\nHome", "▱\nLibrary", "▥\nProcessing", "ⓘ\nAbout")
-        val navPageIndices = listOf(0, 1, 2, 4)
+        val navPageIndices = listOf(0, 1, 2, 6)
         navLabels.forEachIndexed { index, name ->
             val pageIndex = navPageIndices[index]
             val item = TextView(this).apply {
