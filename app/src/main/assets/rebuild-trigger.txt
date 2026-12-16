@@ -1,0 +1,1 @@
+Rebuild recovered compact UI on latest main baseline.
