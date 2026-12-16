@@ -172,7 +172,19 @@ class MainActivity : Activity() {
         val logo = ImageView(this).apply { setImageResource(R.drawable.starforge_logo); scaleType = ImageView.ScaleType.FIT_CENTER }
         brand.addView(logo, LinearLayout.LayoutParams(dp(34), dp(34)).apply { marginEnd = dp(8) })
         brand.addView(label("STARFORGE", 19f, white, true))
-        header.addView(brand)
+        header.addView(brand, LinearLayout.LayoutParams(0, -2, 1f))
+        val settingsShortcut = TextView(this).apply {
+            text = "⚙"
+            textSize = 23f
+            gravity = Gravity.CENTER
+            setTextColor(white)
+            contentDescription = "Open Settings"
+            isClickable = true
+            isFocusable = true
+            setPadding(dp(12), dp(8), dp(4), dp(8))
+            setOnClickListener { navigateTo(4) }
+        }
+        header.addView(settingsShortcut, LinearLayout.LayoutParams(dp(44), dp(44)))
         root.addView(header)
 
         val pages = LinearLayout(this).apply {
@@ -379,7 +391,7 @@ class MainActivity : Activity() {
             adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_item, methods).also {
                 it.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
             }
-            setSelection(3)
+            setSelection(sessionPrefs.getInt("stacking_method_index", 3).coerceIn(0, methods.lastIndex))
             onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
                 override fun onItemSelected(parent: android.widget.AdapterView<*>?, view: android.view.View?, position: Int, id: Long) {
                     selectedStackingMethod = when (position) {
@@ -388,6 +400,9 @@ class MainActivity : Activity() {
                         3 -> RgbStackingManager.METHOD_KAPPA_SIGMA_CLIPPING
                         4 -> RgbStackingManager.METHOD_MEDIAN_KAPPA_SIGMA_CLIPPING
                         else -> RgbStackingManager.METHOD_AVERAGE
+                    }
+                    if (sessionPrefs.getInt("stacking_method_index", 3) != position) {
+                        sessionPrefs.edit().putInt("stacking_method_index", position).apply()
                     }
                 }
                 override fun onNothingSelected(parent: android.widget.AdapterView<*>?) {
