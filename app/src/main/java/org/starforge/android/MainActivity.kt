@@ -329,7 +329,7 @@ class MainActivity : Activity() {
         val si=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; setPadding(dp(12),0,0,0) }
         si.addView(label("▧  ${frames[FrameType.LIGHT].orEmpty().size} LIGHT frames",11f,white,false)); si.addView(label("◷  Elapsed : 00:00:00",11f,white,false),margin(0,7,0,0)); si.addView(label("▦  Memory : -- MB",11f,white,false),margin(0,7,0,0)); engineStatus = label("ϟ  Engine : Checking...",11f,white,false); si.addView(engineStatus,margin(0,7,0,0)); sr.addView(si,LinearLayout.LayoutParams(0,-2,1f)); status.addView(sr,margin(0,9,0,0)); home.addView(status,margin(0,0,0,12))
         val logs=referenceCard(); val lh=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL; gravity=Gravity.CENTER_VERTICAL }
-        lh.addView(label("▤",22f,accent,true)); lh.addView(label("Processing Log",14f,white,true),LinearLayout.LayoutParams(0,-2,1f).apply { marginStart=dp(9) }); lh.addView(label("View All  ›",11f,muted,false).apply { setOnClickListener { navigateTo(2) } }); logs.addView(lh)
+        lh.addView(label("▤",22f,accent,true)); lh.addView(label("Processing Log",14f,white,true),LinearLayout.LayoutParams(0,-2,1f).apply { marginStart=dp(9) }); lh.addView(label("Open Processing  ›",11f,muted,false).apply { setOnClickListener { navigateTo(2) } }); logs.addView(lh)
         logs.addView(android.view.View(this).apply { setBackgroundColor(Color.rgb(48,66,83)) },LinearLayout.LayoutParams(-1,dp(1)).apply { topMargin=dp(8); bottomMargin=dp(8) })
         logs.addView(label("STARFORGE v1.0.0\nReady to stack images...\nLoaded ${frames.values.sumOf { it.size }} frames.",10f,Color.rgb(99,203,221),false).apply { typeface=Typeface.MONOSPACE }); home.addView(logs,margin(0,0,0,8))
         // 1 — FRAME LIBRARY
@@ -705,6 +705,23 @@ class MainActivity : Activity() {
         backgroundPage.addView(methodCard, margin(0, 0, 0, 12))
         backgroundPage.addView(bgEngine)
 
+        // 6 — ABOUT: dedicated destination for the bottom navigation item.
+        val aboutPage = page()
+        aboutPage.addView(pageHeading("About STARFORGE", "Astrophotography processing workspace"))
+        val aboutCard = card()
+        aboutCard.addView(label("STARFORGE", 19f, white, true))
+        aboutCard.addView(label("Version 1.0.0", 12f, accent, true), margin(0, 5, 0, 0))
+        aboutCard.addView(label("Native 16-bit stacking · LibRaw DNG decoding · Rust processing core", 11f, muted, false), margin(0, 9, 0, 0))
+        aboutPage.addView(aboutCard, margin(0, 0, 0, 12))
+        val aboutEngine = card()
+        aboutEngine.addView(label("ENGINE STATUS", 10f, accent, true))
+        aboutEngine.addView(label("DNG decoding and RGB16 stacking are available. CFA-domain calibration and RAW-domain integration remain under development; they are not represented as completed features.", 11f, muted, false), margin(0, 7, 0, 0))
+        aboutPage.addView(aboutEngine, margin(0, 0, 0, 12))
+        val aboutCredits = card()
+        aboutCredits.addView(label("COMPONENTS & CREDITS", 10f, accent, true))
+        aboutCredits.addView(label("STARFORGE uses LibRaw for camera RAW decoding and a native Rust processing core. Component licenses and image credits are documented in the source repository.", 11f, muted, false), margin(0, 7, 0, 0))
+        aboutPage.addView(aboutCredits)
+
         root.addView(pages, LinearLayout.LayoutParams(-1, 0, 1f))
         val nav = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -713,7 +730,7 @@ class MainActivity : Activity() {
             setBackgroundColor(Color.rgb(14, 20, 28))
         }
         val navLabels = listOf("⌂\nHome", "▱\nLibrary", "▥\nProcessing", "ⓘ\nAbout")
-        val navPageIndices = listOf(0, 1, 2, 4)
+        val navPageIndices = listOf(0, 1, 2, 6)
         navLabels.forEachIndexed { index, name ->
             val pageIndex = navPageIndices[index]
             val item = TextView(this).apply {
