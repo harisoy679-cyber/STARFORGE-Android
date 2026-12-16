@@ -84,44 +84,20 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val previousCrash = CrashReporter.pendingReport(this)
-        if (previousCrash != null) {
-            CrashReporter.showReportScreen(this, previousCrash) {
-                // Clear diagnostic state only. Never erase the user's saved LIGHT/DARK/FLAT/BIAS URIs.
-                CrashReporter.clearReport(this)
-                startWorkspace()
-            }
-            return
-        }
-        startWorkspace()
-    }
-
-    private fun startWorkspace() {
-        CrashReporter.markLaunchStarted(this, "onCreate")
         // Keep system bars and the display cutout outside the app content.
-        // Android 15+ enforces edge-to-edge for targetSdk 35, so apply safe insets
-        // directly to the root workspace instead of drawing beneath the notch/nav area.
         window.statusBarColor = bg
         window.navigationBarColor = bg
         window.decorView.systemUiVisibility = 0
 
-        CrashReporter.setStage(this, "restoreSession")
         restoreSession()
         restoredInterruptedStack = sessionPrefs.getBoolean("stacking_active", false)
-        // A worker thread cannot survive Android killing the app process. Never
-        // pretend the old run is still active; restore the workspace and report it.
         if (restoredInterruptedStack) {
             sessionPrefs.edit().putBoolean("stacking_active", false).apply()
         }
         currentPageIndex = sessionPrefs.getInt("selected_page", 0).coerceIn(0, 5)
 
-        CrashReporter.setStage(this, "buildWorkspace")
         buildWorkspace()
-
-        CrashReporter.setStage(this, "loadNativeEngine")
         updateEngineStatus()
-
-        CrashReporter.setStage(this, "restoreFrameLists")
         FrameType.values().forEach { updateFrameList(it) }
         updateTotalCount()
         if (restoredInterruptedStack && ::inspectionStatus.isInitialized) {
@@ -129,9 +105,6 @@ class MainActivity : Activity() {
             process16Button.isEnabled = true
             process16Button.text = "STACK 16-BIT"
         }
-
-        // Only mark startup complete after the first workspace frame is posted.
-        window.decorView.post { CrashReporter.markLaunchFinished(this) }
     }
 
     private fun restoreSession() {
@@ -746,52 +719,8 @@ class MainActivity : Activity() {
             insets
         }
         root.requestApplyInsets()
-        loadMilkyWayBanner(milkyWayPhoto)
         navigateTo(currentPageIndex)
         updateOutputFolderStatus()
-    }
-
-    /**
-     * Decode the decorative hero image away from the main thread. A failure to
-     * allocate this optional bitmap must never prevent the stacking workspace
-     * from launching.
-     */
-    private fun loadMilkyWayBanner(target: ImageView) {
-        Thread({
-            var bitmap: android.graphics.Bitmap? = null
-            try {
-                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                resources.openRawResource(R.drawable.starforge_milkyway).use {
-                    BitmapFactory.decodeStream(it, null, bounds)
-                }
-                if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return@Thread
-
-                val maxWidth = (resources.displayMetrics.widthPixels - dp(32)).coerceAtLeast(dp(240))
-                val maxHeight = dp(124)
-                var sample = 1
-                while (bounds.outWidth / (sample * 2) >= maxWidth ||
-                    bounds.outHeight / (sample * 2) >= maxHeight) {
-                    sample *= 2
-                }
-                val options = BitmapFactory.Options().apply {
-                    inSampleSize = sample
-                    inPreferredConfig = android.graphics.Bitmap.Config.RGB_565
-                }
-                bitmap = resources.openRawResource(R.drawable.starforge_milkyway).use {
-                    BitmapFactory.decodeStream(it, null, options)
-                }
-            } catch (error: OutOfMemoryError) {
-                android.util.Log.e("STARFORGE", "Optional hero image skipped: insufficient memory", error)
-            } catch (error: Exception) {
-                android.util.Log.w("STARFORGE", "Optional hero image could not be decoded", error)
-            }
-
-            val decoded = bitmap ?: return@Thread
-            runOnUiThread {
-                if (!isFinishing && !isDestroyed) target.setImageBitmap(decoded)
-                else decoded.recycle()
-            }
-        }, "starforge-banner-loader").start()
     }
 
     private fun chooseOutputFolder() {
