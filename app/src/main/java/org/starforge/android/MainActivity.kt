@@ -173,18 +173,6 @@ class MainActivity : Activity() {
         brand.addView(logo, LinearLayout.LayoutParams(dp(34), dp(34)).apply { marginEnd = dp(8) })
         brand.addView(label("STARFORGE", 19f, white, true))
         header.addView(brand, LinearLayout.LayoutParams(0, -2, 1f))
-        val settingsShortcut = TextView(this).apply {
-            text = "⚙"
-            textSize = 23f
-            gravity = Gravity.CENTER
-            setTextColor(white)
-            contentDescription = "Open Settings"
-            isClickable = true
-            isFocusable = true
-            setPadding(dp(12), dp(8), dp(4), dp(8))
-            setOnClickListener { navigateTo(4) }
-        }
-        header.addView(settingsShortcut, LinearLayout.LayoutParams(dp(44), dp(44)))
         root.addView(header)
 
         val pages = LinearLayout(this).apply {
@@ -208,6 +196,19 @@ class MainActivity : Activity() {
                 }
             }
         }
+        val settingsShortcut = TextView(this).apply {
+            text = "⚙"
+            textSize = 23f
+            gravity = Gravity.CENTER
+            setTextColor(white)
+            contentDescription = "Open Settings"
+            isClickable = true
+            isFocusable = true
+            setPadding(dp(12), dp(8), dp(4), dp(8))
+            setOnClickListener { navigateTo(4) }
+        }
+        header.addView(settingsShortcut, LinearLayout.LayoutParams(dp(44), dp(44)))
+
         fun pageHeading(title: String, subtitle: String): LinearLayout {
             val heading = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
